@@ -1,4 +1,33 @@
-﻿define object ViewAnnotation
+﻿------------------------------------------------------------------------
+--
+-- File:            ViewAnnotation.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 一条记录 = "图面上一个待排布的标注"。收集阶段把标注的图元、当前位置、
+-- 计划偏移量和文字外框记进本对象，放进数组；随后几轮回避让算法
+-- （贪心/让位/重叠修补）反复读写这些偏移量，把标注挪到不压字的位置。
+-- 本对象没有方法，只有成员，是 LabelGenerator 内部排布算法的数据结构。
+-- 成员：.dbElement DBREF —— 标注对应的图形元素（SLABEL 等）；由收集循环写入写：
+-- LabelGenerator 各收集循环；读：排布结束的收尾循环里$!dbElement 定位该元素，再用 offset x/y
+-- 把偏移量落上去；.xPos REAL —— 标注当前东向坐标，mm（取自元素的 .ddnmx）写：LabelGenerator
+-- 收集循环；读：让位/重叠判据、算候选位置；.yPos REAL —— 标注当前北向坐标，mm（取自元素的
+-- .ddnmy），读写方同上；.xOff REAL —— 东向偏移量，mm；收集时置 0，由排布算法按候选方向改写写：
+-- LabelGenerator 收集循环与各让位/修补方法；读：最终按 xPos + xOff 落位；.yOff REAL ——
+-- 北向偏移量，mm；读写方与 .xOff 相同；.xLen REAL —— 标注文字外框宽，mm；由
+-- LabelGenerator.LabelExtent() 按文字长度估算，0 表示读不到文字写：LabelGenerator 各收集循环；
+-- 读：重叠/让位判据；.yLen REAL —— 标注文字外框高，mm；写读方与 .xLen 相同
+--
+------------------------------------------------------------------------
+define object ViewAnnotation
 	member .dbElement is dbref
 	member .xPos is real
 	member .yPos is real

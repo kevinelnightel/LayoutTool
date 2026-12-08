@@ -1,4 +1,41 @@
-﻿-- ============================================================================
+﻿------------------------------------------------------------------------
+--
+-- File:            DrawingExporter.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- "Export Draw" 页的导出后台。完整流程是四步：
+-- ① 收 SHEET —— .CollectSheets() 把当前元素下所有 SHEET 的 .flnn 收成清单；
+-- ② 设导出选项 —— .SetExportOptions() 用 dlicon 打开配置图标，
+-- 逐条设 switch / block all / LAYER 规则后 exit；
+-- ③ 逐张导出 —— .Export() 调 .ExportOne()，先导航到该 SHEET 再 LIEXEC；
+-- ④ 清洗 —— DXF 导出成功后再调 .FixDxf() 跑 mac\dxf_fix.bat。
+-- 产出磁盘上的 .dxf / .dwg，成功失败张数记在 .okCount / .failCount。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  CollectSheets()                  ARRAY               从 !!ce 起向上最多 10 层，找到 DPET/REGI/DRWG/SHEE/SHEET 之一后收其下 SHEET。
+--  FileNameFor(STRING)              STRING              把 SHEET 全名转成合法文件名：'/' 全换成 '_'，再去掉残留的前导 '_'。
+--  SetExportOptions()               -                   用 dlicon 打开配置图标，逐条设 30 余项 switch、5 条 block all 与LAYER all PIPE 规则，最后 exit 关闭；取值照抄老版，换标准时改这里。
+--  ExportOne(STRING,STRING,STRING,STRING)   BOOLEAN             先 .NavigateToSheet() 导航到该 SHEET，再执行一次 LIEXEC 写到 !filePath。
+--  NavigateToSheet(STRING)          BOOLEAN             按名字导航到该 SHEET；仅在缺前导 '/' 时补一个，已有前导 '/' 直接使用。
+--  Export()                         STRING              校验参数 → 设导出选项 → 按 .format 定 fileoption/filetype/后缀 →逐张 .ExportOne()（DXF 成功再 .FixDxf()）→ 汇总状态码。
+--  FixDxf(STRING)                   BOOLEAN             从 EVAR PMLLIB 首段定位 LayoutTool\mac，把 DXF 路径写进dxf_fix_req.txt，再用 syscom 调 dxf_fix.bat 清洗该文件。
+--
+------------------------------------------------------------------------
+-- ============================================================================
 -- DrawingExporter.pmlobj
 -- 图纸批量导出器（DXF / DWG）
 --

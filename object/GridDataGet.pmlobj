@@ -1,4 +1,41 @@
-﻿-- ============================================================================
+﻿------------------------------------------------------------------------
+--
+-- File:            GridDataGet.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- "出表"流程的取数一半，与 GridGenerator 分工：本对象只取数、不画任何图元，
+-- GridGenerator 只画表、不取数（它画的就是本对象返回的行数组）。
+-- 按视图范围收集支吊架 / 管线 / 仪表 / 管口 / 设备五类数据，
+-- 每类汇成一个二维数组：外层每项是一行，内层每项是一列
+-- （序号、名称、描述、标高或方位角），由调用方赋给 GridGenerator.rows。
+-- 取数范围与次序刻意与 LabelGenerator 的标注次序一致，
+-- 使表内序号与图面标注号能对上。本对象独立于表单，可被宏直接复用。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  BopFromElement(DBREF)            REAL                由一个管件或支管算出管底(BOP)标高，单位米；位置或管径取不到时算失败。
+--  GetRows(STRING)                  ARRAY               统一入口，按类型分派到下面五个 Get*Rows，并在进度栏显示标题与百分比。
+--  GetSuppRows()                    ARRAY               收视图内支吊架(ATTA)，按 attype 含 *SUPP* / *HANG* 过滤后逐条出行。
+--  GetPipeRows()                    ARRAY               收视图内管线(PIPE)，下钻到 BRAN → 管件取 BOP；先试范围内管件，再试全部管件，都失败时退回用 BRAN 自身的 hpos + phod。
+--  GetInstRows()                    ARRAY               收视图内仪表(INST)，按仪表位置标高减 .relative 后换成米。
+--  GetNozzleRows()                  ARRAY               收设备管口(nozz)，第 4 列按 .nozzOrie 二选一：方位角，或（'HORIZONTAL'）管口标高。
+--  GetEquiRows()                    ARRAY               收视图内设备(EQUI)，出设备布置图用的三列表：名称 / 描述 / 标高(m)。
+--
+------------------------------------------------------------------------
+-- ============================================================================
 -- GridDataGet.pmlobj
 -- 表格数据采集对象：按视图范围采集 支吊架 / 管线 / 仪表 / 管口 的表格行数据
 --

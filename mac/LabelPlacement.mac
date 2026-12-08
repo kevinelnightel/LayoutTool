@@ -1,0 +1,40 @@
+﻿-- ------------------------------------------------------------------------
+--
+-- File:            LabelPlacement.mac
+--   Type:          Macro
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 对当前元素（CE）重刷 GLAB / SLAB 两类标注的显示，再把 MINTELL 的 mpos 设为 15
+-- 并重新 APPLY 一次。用于标注文字没刷新、位置没跟上的场合。
+--
+-- 用法：$m %PMLLIB%\LayoutTool\mac\LabelPlacement.mac（先选中要刷新的元素）
+--
+-- 步骤：
+--   1) enhance all (glab slab) for CE —— 刷新当前 CE 的 GLAB / SLAB 显示。
+--   2) 上一行失败时，handle any 里回退为 draenhance all (glab slab) for CE。
+--   3) !!cdrremote.mpos.val = '15' —— 设定标注文字相对引线端点的偏移（15）。
+--   4) CALLDRS MINTELL APPLY —— 让 MINTELL 依新偏移重新应用标注。
+--
+-- 注意：
+--   · 无入参、无返回值；作用对象是执行时刻的 !!CE，所以要先选中元素再跑。
+--   · 改的是 !!cdrremote.mpos.val 这个全局值，跑完不会自动还原。
+--   · 文件末尾两条注释掉的旧写法（CDRINTELL.ADD.VAL / CALLDRS MINTELL CELABEL）
+--     是历史方案，保留备查。
+--
+-- ------------------------------------------------------------------------
+enhance all (glab slab) for CE
+handle any
+	draenhance all (glab slab) for CE
+endhandle
+--!!CDRINTELL.ADD.VAL = TRUE
+--CALLDRS MINTELL CELABEL
+!!cdrremote.mpos.val = '30'
+CALLDRS MINTELL APPLY

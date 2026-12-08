@@ -1,4 +1,40 @@
-﻿-- ============================================================================
+﻿------------------------------------------------------------------------
+--
+-- File:            LimitsNoteGenerator.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 补齐图纸上两处图面修饰：① 视图四角的切图范围标记——左下角标范围
+-- 西/南坐标、右上角标东/北坐标，单位米、两位小数；
+-- ② 北向标——在视图层建一个 NOTE，里面放一个引用符号库
+-- /<图名>/LIBY/SYLB/SYTM 的 SYMBOL。
+-- 只往 Draft 里画图元、不改模型；由出图流程在视图建好之后调用。
+-- 角标画在视图坐标系（mm，相对视图中心），数字取模型体积 ÷1000 换成米。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  Generate()                       STRING              主入口。校验视图、找到北向标符号库、建图层与锚点，再画四角标记与北向标。
+--  LayerGenerate(STRING)            -                   建范围标记用的图层并写全套 Draft 属性（单位、字体、线型、颜色、字高）。
+--  CreateAnchor()                   -                   建一个空白 VNOTE 当承载锚点，定位在"视图中心在图面上的位置"，后面画的角标图元都相对它偏移。
+--  DrawSymbol(STRING)               -                   建北向标——在视图层建 NOTE <视图名>-northarrow，里面建一个 SYMBOL 引用符号库。
+--  DrawCorners()                    -                   画四角范围标记：每角一条 45° 短线、一条水平或垂直引线、两行坐标文字。
+--  ReadViewVolume(DBREF)            ARRAY               读 PDMS 自己算的视图体积，换成米，供四角标记取 E/N 坐标。
+--  ReadSectionVolume(DBREF)         ARRAY               不依赖 PDMS 体积求解，按视图截面位置自算范围，口径与 DrawList/尺寸一致。
+--
+------------------------------------------------------------------------
+-- ============================================================================
 -- LimitsNoteGenerator.pmlobj
 -- 视图范围标记 + 北向标放置器
 --

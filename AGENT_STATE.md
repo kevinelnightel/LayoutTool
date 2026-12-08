@@ -1,6 +1,6 @@
 ﻿# LayoutTool 接手档案（给 AI 看的工作状态，不用翻 PORTING_LOG）
 
-> 最后更新：2026-10-17（handle 后置绑定 4 处修正 / 版本探测三级化 / 文字写入收敛到 TextWriter / 贪心热路径与取数记忆化 / 死代码清理），对应 `PORTING_LOG.md` **23.160 ~ 23.162**
+> 最后更新：2026-12-08（**23.170** 21 个源文件全部加官方风格中文文件头：文件信息 + 成员 + 方法清单（作用/入参/返回）+ 调用关系；只加注释、行为零改动；§1 文件表按当日实测重算），对应 `PORTING_LOG.md` **23.160 ~ 23.170**
 > 用途：新会话直接读这一份即可接手，省 token。日志只用来查细节。
 > 本文件两处同一内容：`E:\DeepSeek\WorkSpace\LayoutTool\AGENT_STATE.md`（我读这份）
 > 与 `E:\AVEVA\Addin\PMLLIB\LayoutTool\AGENT_STATE.md`（随插件走）。
@@ -10,7 +10,7 @@
 > **诊断输出（重要，别再加回去）**：23.105 加的那批常规诊断（`Label layout kind` / `Dimension layout kind` /
 > `Dimension layers: 2|3` / `Dimension second layer source` / `INST elements in view` / `SLABEL created` /
 > `Auto table kind / rows` / `Annotating: …` / `Export result …` / `Greedy candidates …`）已在 **23.159 按用户要求全部删除**，
-> 现在全插件只剩 **36 处 `$p`**，且都在"出错 / 兜底"分支里（清单见 `PORTING_LOG.md` 23.159 第三节）。
+> 现在全插件只剩 **28 处 `$p`**，且都在"出错 / 兜底"分支里（清单见 `PORTING_LOG.md` 23.159 第三节）。
 > 加新诊断前先问用户；要临时排障就临时加、定位完删掉。
 
 - 授权目录（PDMS 实际加载）：`E:\AVEVA\Addin\PMLLIB\LayoutTool\`
@@ -64,26 +64,30 @@ $M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\reload_layouttool.mac"
 
 | 文件 | 行数 | 字节 | SHA256 前 16 位 |
 |------|------|------|------------------|
-| `form\LayoutToolMain.pmlfrm` | 1703 | 78701 | `6e57540ac79fadfe` |
-| `mac\reload_layouttool.mac` | 46 | 2287 | `6ba210ce6201e8dc` |
-| `mac\updatedesign.mac` | 1 | 22 | `dda8174c7abaec0a` |
-| `object\CostElement.pmlobj` | 8 | 216 | `c4d29eb3d7482fb3` |
-| `object\DimensionGenerator.pmlobj` | 2449 | 102182 | `c14465ab42e7e4b7` |
-| `object\DrawingExporter.pmlobj` | 323 | 13023 | `a0ca5d235d550128` |
-| `object\DrawingGenerator.pmlobj` | 1375 | 32600 | `9ff9af7c74ded97a` |
-| `object\GridDataGet.pmlobj` | 513 | 23724 | `d65a04127882ec7a` |
-| `object\GridGenerator.pmlobj` | 574 | 30766 | `cc85a48ef402b4a5` |
-| `object\LabelGenerator.pmlobj` | 1108 | 52981 | `79765b48c34492fa` |
-| `object\LimitDbelementGet.pmlobj` | 152 | 6777 | `7be3a266310b3b9f` |
-| `object\LimitsNoteGenerator.pmlobj` | 570 | 24507 | `319881307453d499` |
-| `object\NoteGenerator.pmlobj` | 161 | 6124 | `a34d06d0756d199d` |
-| `object\NozzleOrientationGenerator.pmlobj` | 856 | 35520 | `bb55789d1bb51526` |
-| `object\SheetGenerator.pmlobj` | 407 | 8590 | `02315cc55adb992b` |
-| `object\TextWriter.pmlobj` | 122 | 4908 | `ddb65c7c84919e3f` |
-| `object\ViewAnnotation.pmlobj` | 15 | 822 | `dabd4c60dc483e91` |
-| `object\ViewConfig.pmlobj` | 33 | 1742 | `00e883e172d79d33` |
-| `object\XmlGenerator.pmlobj` | 222 | 10328 | `fa6f1607f4d2bea3` |
-| `PORTING_LOG.md` | 11875 | 649610 | — |
+| `form\LayoutToolMain.pmlfrm` | 2112 | 103929 | `ce4829d53a405c61` |
+| `mac\reload_layouttool.mac` | 84 | 4201 | `1c1cf087a76ccc19` |
+| `mac\updatedesign.mac` | 23 | 846 | `6df862f8601685c8` |
+| `object\CostElement.pmlobj` | 33 | 1697 | `59bd789ab339cad5` |
+| `object\DimensionGenerator.pmlobj` | 2653 | 113078 | `085421f7632a5d27` |
+| `object\DrawingExporter.pmlobj` | 402 | 16964 | `0d9f8ea994fd968b` |
+| `object\DrawingGenerator.pmlobj` | 1426 | 36692 | `f95ff906343dda1c` |
+| `object\GridDataGet.pmlobj` | 558 | 26061 | `13720b9c66d138e7` |
+| `object\GridGenerator.pmlobj` | 630 | 33455 | `4ca71ae28e70de69` |
+| `object\LabelGenerator.pmlobj` | 3209 | 127389 | `4c813e7982251ebc` |
+| `object\LimitDbelementGet.pmlobj` | 213 | 10124 | `6d0c965e7932b892` |
+| `object\LimitsNoteGenerator.pmlobj` | 606 | 26867 | `f4cd8c2e6d90362d` |
+| `object\NoteGenerator.pmlobj` | 198 | 8456 | `ebb3221d41a63f8d` |
+| `object\NozzleOrientationGenerator.pmlobj` | 963 | 42207 | `7bb7e6cac45709aa` |
+| `object\SheetGenerator.pmlobj` | 441 | 10785 | `c37c0149e1017afc` |
+| `object\TextWriter.pmlobj` | 156 | 6882 | `1e58f6d23b85b206` |
+| `object\ViewAnnotation.pmlobj` | 44 | 2755 | `3d5eddc66316986c` |
+| `object\ViewConfig.pmlobj` | 72 | 4747 | `6ac6f168c29b8dc2` |
+| `object\XmlGenerator.pmlobj` | 304 | 13730 | `f9d270a00e579732` |
+| `PORTING_LOG.md` | 12574 | 689318 | — |
+
+**⚠ 铁律（23.180）**：插件树里**任何备份都不许保留 `.pmlobj` / `.pmlfrm` / `.pmlfnc` / `.mac` 扩展名** —— `pml rehash all` 会把它当活代码编进索引，`backup\` 排序靠前就会抢在 `object\` 正本之前被加载（表现为"改了代码不生效、也不报错"）。备份一律加 `.bak` 后缀；改完用 `Get-ChildItem -Recurse -Include *.pmlobj,*.pmlfrm,*.pmlfnc,*.mac` 核一遍**文件名不能重复**。
+
+**23.172**：21 个源文件最前面统一成 **AVEVA 官方文件头（严格同版式）**：`72 个 -` 分隔线 → `File / Type / Group / Keyword / Module / Replaces` → `Author / Created` → `Description:`（中文）→ 分隔线 → `Methods defined:` 三列表（`Method call` / `Return` / `Description`）→ 分隔线。**没有**入参/返回追加行、没有成员表、没有生命周期段（23.171 那些已删）。列位置与官方一致：表头 `Return`@37 `Description`@57，数据行同。222 个方法，代码零改动。
 
 **23.162 已移出插件目录（都在 `backup\`，可回退）**：
 
@@ -301,6 +305,7 @@ $M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\reload_layouttool.mac"
 - [x] InstLayout 二层已改成标**仪表**（23.104：`GetInstrumentPositions()`）
 - [x] InstLayout 不出管口标注（已确认，只出仪表标注）
 - [x] 注记图层已按图种命名（23.104）：Equi→`-EQUINOTE` / Inst→`-INSTNOTE` / 其它→`-NOTES`
+- [ ] **23.165 待实测（PDMS 未跑，仅静态验证）**：立式/卧式**连点两次** Generate（视图名不应再追加 -anglenote、不再报 (41,12)）；RemoveList 的 REME 排除项生效；载入老 XML 配置后点 Copy 不报未捕获错误
 
 ## 6. 事故备忘（我犯过的，别再犯）
 
@@ -337,9 +342,36 @@ $M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\reload_layouttool.mac"
 | 23.147 | `define method .CoordEast(!item) is real` → `(47,15) CP: Syntax error`（参数没写类型） | PML 参数必须 `!x is <类型>`；已加静态规则 1c；连带发现 `QuickSort.pmlfnc` 同样问题（已修） |
 | 23.148 | 新方法里照抄老代码的 `for $!grid`，但没先 `!grid = !this.grid` → `(46,28) ERROR - Variable GRID not defined` | `$!name` 只认**本方法**的局部变量；用成员先赋值。已加静态规则 1d（按方法体检查），并做了负向测试确认能抓到 |
 | 23.157 | 新写的兜底分支写成 `if(!okBar)then 兜底2 endif` —— `if(!x)` = x 为真，于是**兜底1 成功时反而执行兜底2**，会把刚写好的文字覆盖成"引号替换版" | 用 `handle` 兜错时，`!ok?` 的语义是"**成功**=true"；"失败才走下一步"必须写 `!ok.not()`。顺手把 `if(!a and !b)` 组合条件拆成两个独立 `if`（23.143 的老教训）。交付前逐行复读兜底链才发现 |
+| 23.165 | `handle` 又一次挂错行（11 月那三处都是）：兜的是常量赋值，真正会抛的那条裸着；DELETE VNOTE 写在 NEW 之后，删掉的是刚建的元素 | 写 handle 前先问「它兜的到底是哪**一条**命令」；删旧建新一律「先删后建」，删前 `!!ce = 旧元素` |
+| 23.169 | 兜底条件写成 `if(!allFit)then`（`!` 是变量前缀，含义是"全部放得下"）→ 四张都放得下时反而设成 1:600 | `if(!x)` 出现在兜底分支时，先用中文读一遍"如果 x 为真"，确认不是想写"如果 x 为假"；没把握就写 `if(!x.not())then` |
 
 ## 7. 最近日志索引
 
+- **23.169** 【Detail·Near 反了】23.168 的兜底写成 `if(!allFit)then` —— `!` 是变量前缀，这句是「allFit 为真」=
+「四张都放得下」，于是**全放得下时反而设成 1:600**。改为 `if(!allFit.not())then`。在线实测（PDMS 桥）：
+A0 六限 E 2320/3380、N 5653/12758、U 1835/3105 → 四张判定 5/15/20/15 → 统一 **1:20**；换 A1 → **1:25**。
+同时实测确认 Detail 建图：每张 SHEE 下 4 个 VIEW，DIR 依次 N/E/D/E 45 N 35.26 D，SIZE 586.5×412.5（A0）、
+XYPS 落在四角中心。Draft 仍会打印 "VIEW ... overlaps" 警告 —— 纸面矩形按算是不相交的，待目视确认。
+- **23.168** 【Detail·Near 逐视图】`MethodNearViewSize` 的 Detail 分支重写：四个视图各记一个「放得进自己格子的最小比例」
+  （`nN/nE/nD/nI`，0=没找到），循环后取**最保守**（数值最大 = 图最小）作为统一比例；任一视图连 1:600 都放不下则退回该档，
+  不再出现「点了 Near 但比例/尺寸没变」。⚠ 统一比例只能取最保守值：取数值最小的会让要求最严的那张（通常 ISO3）溢出格子。
+- **23.167** 【新增 Layout=Detail】一张 SHEE 出 2×2 四视图，从左往右、从上往下 **N / E / D / ISO3**，无标注、无表格。
+  改三处：① `!layoutKindString` 末尾加 `/Detail`；② `MethodNearViewSize`/`MethodReSize` 加 Detail 分支
+  （四个投影**同时**卡「半个图幅 − 8mm」）；③ `MethodGenerateView` 加 Detail 分支，直接调
+  `GenerateSheet` ×1 + `GenerateView`/`GenerateVsection`/`GenerateLaye` ×4，然后 return 跳过标注链。
+  ⚠ 方向传的是 **Rtext**（`N`/`E`/`D`，ISO3 = `E 45 N 35.26 D`），不是 dtext。
+- **23.166** 【23.165 的回归·已修】方位图锚点 `NEW VNOTE` 报 `(41,8) Cannot create a VNOT at this level`：
+  23.165 顺手加的 `!!ce = !view` 把 CE 从 **标签层 LAYE**（`LayerGenerate` 的 `NEW LAYER` 留下的）摆到了 VIEW 下，
+  而 VNOT 不允许建在该层 → 改回「`!back = !!ce` → 删旧 → `$!back` 还原」，父级与改前一致；
+  另加 `type eq 'VNOT'` 保护，防止把视图误删。
+  教训：**改前先确认「这个 NEW 依赖的 CE 是哪个元素」**，别为了「看起来更对」去挪父级；
+  裸 `$!<dbref>` 在命令流里是会导航的（本文件 391/464 等处就是靠它还原 CE）。
+- **23.165** 【handle 兜错位·三处】① `LimitDbelementGet`：ADDE/REME 名解析 `!srch = !mName` 原来是裸的，
+  handle 兜的是它下面那条常量赋值 → 解析失败时异常直接冲出取数方法（标注/尺寸/表格全空）；改为赋值紧贴 handle
+  + `.unset()` 双保险。② `NozzleOrientationGenerator.DrawAngleFan`：删旧 VNOTE 写在 `NEW VNOTE` 之后 →
+  删掉的是新建那条，`name $!noteName` 把**视图**改名成 `<视图名>-anglenote`（每点一次长一截）；改到 NEW 之前
+  并用 `!!ce = !oldNote` 定位旧锚点。③ 表单 `MethodCopyView`：10 条赋值平铺、handle 挂在 `!copyBad = false` 后
+  → 空转；抽成 `.BuildViewCopy()` 后 handle 紧跟调用。三检查器 0 / MISPLACED 0；改动前副本 `backup\*before23165_*`。
 - **23.164** 【贪心重合根因】`viewAnnoArray` 的 N 个元素其实是**同一个** `ViewAnnotation` 对象
   （每个 Generate*Layout 只在开头建一个、7 个收集循环反复改它再 append；PML 数组存 UDO 是引用语义，
   与 23.155 的 `CostElement` 同一个毛病）→ 贪心一直在跟"最后一个标注"的坐标比较，

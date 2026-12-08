@@ -1,4 +1,38 @@
-﻿define object LimitDbelementGet
+﻿------------------------------------------------------------------------
+--
+-- File:            LimitDbelementGet.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- ① 从视图的上下两个切面（VSEC，名字以 UP / DOWN 结尾）算出该视图的
+-- 三维范围，得到一个 VOLUME；② 按这个范围，从视图 DrawList（ADDE/REME
+-- 条目）里取指定类型的元素，并支持 REGI 展开、ADDE 加 / REME 减。
+-- 本对象是"视图范围内有哪些元素"的唯一口径，尺寸标注、名称标注、
+-- 注记、设备表、仪表图都经它取数，保证四处不会因坐标口径不同而分叉。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  GetVolume()                      VOLUME              遍历 .view 的成员，取名字以 *UP / *DOWN 结尾的 VSEC 的面位置，分别作为范围的上界与下界，构造一个 VOLUME。
+--  GetDrawListElement(STRING)       ARRAY               逐条走视图 DrawList（.view.Idlname.members）里的 ADDE / REME 条目：把 Idname 解析成 DBREF，用 COLLECT（volume=视图范围、types=!type、search=该 DBREF）取交集，ADDE 结果并入清单、REME 结果从清单剔除，最后去重。
+--  IsPointWithinLimit(POSITION,VOLUME)   BOOLEAN             把 VOLUME 当轴对齐长方体，判该点是否落在盒内（含边界）。
+--  IsLineIntersectLimit(POSITION,POSITION,VOLUME)   BOOLEAN             判线段两端是否"一内一外"，即线段是否穿过范围边界。
+--  GetEquiInView()                  ARRAY               取 DrawList 里的 EQUI，再用 .pos.wrt(world) 与视图范围逐台比对，留下在范围内的。统一用世界坐标，避免挂在非原点层级下的设备被误判。
+--  GetInstInView()                  ARRAY               先按 DrawList 取 INST；若一台都没有（DrawList 只放了区域/管线时常见），退化为"整个视图范围内的 INST"，并打印一行提示与条数。
+--
+------------------------------------------------------------------------
+define object LimitDbelementGet
 	member .view is dbref
 endobject
 --------------------------------------------------------------------------------------
@@ -36,13 +70,21 @@ define method .GetDrawListElement(!type is string) is array
 		!mType = !drawListMembers[$!ptrDrawListMembers].type
 		!mName = !drawListMembers[$!ptrDrawListMembers].Idname
 		if(!mType eq 'ADDE' or !mType eq 'REME')then
-			!gotDr = false
+			--【修正·23.165】handle 只兜「紧邻它前面那一条命令」：
+			--   原来四条赋值之后才写 handle，它兜的是 !gotDr = true（一条永不失败的赋值），
+			--   真正会抛的 !srch = !mName（字符串→DBREF 的隐式转换）反倒是裸的。
+			--   ADDE/REME 的 Idname 在库里存的是**名字**（见 E-14），本库有斜杠名、元素被删时解析会失败，
+			--   异常直接冲出 GetDrawListElement → 标注/尺寸/表格全空。
+			--   现在把这条赋值紧贴 handle；再用 .unset() 补住「不抛异常、只返回空引用」的那种失败。
+			!gotDr = true
 			!srch = object DBREF()
 			!srch = !mName
-			!gotDr = true
 			handle any
 				!gotDr = false
 			endhandle
+			if(!gotDr)then
+				!gotDr = !srch.unset().not()
+			endif
 			if(!mType eq 'REME')then
 				!nRemeMembers = !nRemeMembers + 1
 			endif

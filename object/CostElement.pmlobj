@@ -1,4 +1,30 @@
-﻿define object CostElement
+﻿------------------------------------------------------------------------
+--
+-- File:            CostElement.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 一条记录 = "把标注往某个方向挪多少"的一个候选方案。
+-- LabelGenerator.CostBuild() 按"层数 × 方向基数"生成一批候选，
+-- 每个候选一个本对象；排布方法再按候选去估代价（重叠、距离等），
+-- 取代价最小的候选作为该标注的新偏移量。本对象没有方法，只有成员。
+-- 成员：.cost REAL —— 该候选的代价，无单位；起点由层数与方向决定（正东/正北方向基数大、
+-- 斜方向基数小），评估时会被累加重叠与距离代价；数值越小越优。写：LabelGenerator.CostBuild()
+-- 赋初值，评估循环再累加；读：择优时按 .cost 比大小；.x REAL —— 候选的东向偏移量，mm；= 间距
+-- × 层数 × 该方向向量 X 分量写：LabelGenerator.CostBuild()，让位方法也会改写；读：最终按
+-- xPos + .x 得到落位坐标；.y REAL —— 候选的北向偏移量，mm；= 间距 × 层数 × 该方向向量 Y
+-- 分量写读方与 .x 相同
+--
+------------------------------------------------------------------------
+define object CostElement
 	--用来计算损失函数
 	member		.cost	is	real
 	member		.x		is	real

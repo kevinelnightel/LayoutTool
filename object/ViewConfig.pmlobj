@@ -1,4 +1,43 @@
-﻿define object ViewConfig
+﻿------------------------------------------------------------------------
+--
+-- File:            ViewConfig.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 一条记录 = "视图列表里保存的一个视图"。承载该视图的切图范围、视向、
+-- 比例、轴网，以及它自己的 DrawList / RemoveList、绘图种类、相对标高。
+-- 表单的 "Save View" 逐成员写入一个 ViewConfig 并 append 进
+-- memberViewList；点选视图列表时再逐成员读回，回填各个输入框与下拉框；
+-- XmlGenerator 负责把它随配置文件存盘/载入。本对象没有方法，只有成员。
+-- 成员：.viewName STRING —— 视图名，取自表单 Name 输入框（不含前导 '/'；视图路径由它拼成 '/'
+-- + 该名 + '/S/V'）写：LayoutToolMain 存视图/复制视图；读：XmlGenerator、视图列表显示、
+-- 按名复制的匹配；.viewLimitFrom POSITION —— 切图范围起始角，world 坐标 mm（东/北/标高）写：
+-- 表单 存视图；读：表单 点选回填、SheetGenerator；.viewLimitTo POSITION —— 切图范围结束角，
+-- 同上写：表单 存视图；读：表单 点选回填、SheetGenerator；.viewPosition ARRAY —— [1]=东向 X、
+-- [2]=北向 Y（视图在图框上的摆放位置，mm）写：表单 存视图；读：表单 回填时按 .real() 取值；
+-- .viewDirection STRING —— 视向，取自 optionDirection 下拉的选中文字写：表单 存视图；读：
+-- 表单回填时 Select('Rtext',…)；.viewScale REAL —— 出图比例，取自 textScale 输入框写：表单
+-- 存视图；读：表单回填、XmlGenerator；.viewType STRING —— 视图类型，取自 optionViewType
+-- 下拉的选中文字写：表单 存视图；读：表单回填时 Select('Rtext',…)；.viewGrid STRING ——
+-- 轴网说明/轴网名，取自 textGrid 输入框写：表单 存视图；读：表单回填、XmlGenerator；.drawlist
+-- ARRAY —— 该视图自己的 DrawList 条目（名称字符串）写：表单 存视图（listDrawList.dtext）；读：
+-- 表单回填、XmlGenerator 写盘。未设置时表单跳过、不覆盖当前列表；.removelist ARRAY ——
+-- 该视图自己的 RemoveList 条目，读写方同上；.layoutKind STRING —— 绘图种类：General /
+-- PipeLayout / EquiLayout /InstLayout / NozzleLayout(Vertical) /NozzleLayout(Horizontal)。写：
+-- 表单存视图；读：表单回填并切回 Layout 下拉、XmlGenerator、各生成器（NoteGenerator 等）
+-- 决定出图分支；.relativeElev REAL —— 相对标高，mm；写：表单 textRelativeElev.val；读：
+-- 表单回填并换算标注基准、XmlGenerator
+--
+------------------------------------------------------------------------
+define object ViewConfig
 	member		.viewName			is		string
 	member		.viewLimitFrom		is		position
 	member		.viewLimitTo		is		position

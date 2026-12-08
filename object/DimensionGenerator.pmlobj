@@ -1,4 +1,74 @@
-﻿define object DimensionGenerator
+﻿------------------------------------------------------------------------
+--
+-- File:            DimensionGenerator.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 出图流程的最后一段：在已建好的 VIEW 上画外围尺寸链与引线标注。
+-- 取数：视图范围内（LimitDbelementGet.GetVolume）的轴网、设备、
+-- 管嘴(TUBI)、管道与视图四边（及上下两面）的交点。
+-- 产出：四个方向的 LDIMENSION 尺寸链 + DPOINT 尺寸点、SYTM 引线标注
+-- （SLABEL）、轴网中心线（Laye + VNOTE + STRAIGHT）。
+-- 按 .layoutKind 分两套流程：三层（轴网/设备/管道）与两层（轴网/设备|仪表）。
+-- 轴网取数分 PDMS（SCTN）与 E3D（GRIDFA+GRIDPL）两套实现，运行期自动判别。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  ProgressAt(REAL)                 -                   把"本阶段内已完成比例"换算成总百分比并刷新进度栏。
+--  Generate()                       -                   唯一入口。按 .layoutKind 分派：'EquiLayout' / 'InstLayout' → 两层流程，其它取值（含未设置时的 ''）→ 三层流程。
+--  GeneratePipeLayout()             -                   管道平面布置图的三层尺寸链：每侧按"范围点+轴网点 → +设备 → +管嘴+管道交点"累积三次，各出一条 LDIM 与 DPOINT；另出轴网注记、设备名引线标注与中心线。
+--  GenerateTwoLayerLayout()         -                   设备布置图(EquiLayout)与仪表点位图(InstLayout)共用：外围只两层（外=轴网、内=设备或仪表），不出管道/管嘴那一层。
+--  SortLabel()                      -                   图面避让：四边各收该边图层下的 SLAB 标注，按坐标排序后逐对算间距（间距由.LabelGap() 按标注类型查表），再把每条标注 offset 到边上。
+--  GetVolumeMessage()               ARRAY               用 LimitDbelementGet.GetVolume() 取视图范围，转成四边的角点坐标。
+--  GetGrid()                        ARRAY               轴网取数入口：未设轴网返回 4 个空数组；IsE3D() 为真转 .GetGridE3D()；否则按SCTN 的 XGRD/YGRD 取线、判视图范围相交、排序去重，逐条调 .GetGridMessage()。
+--  GetGridMessage(DBREF,POSITION)   ARRAY               把边上交点换算成图纸绝对坐标：view.xypos + (交点 − 视图中心) × vscale。
+--  GetEquipmentMessage(DBREF,POSITION)   ARRAY               生成"设备名 + EL 标高"文字与引线偏移；标高 = (世界 up − .relative)/1000。
+--  GetEquipment()                   ARRAY               取视图内设备（LimitDbelementGet.GetEquiInView），按"离哪条边近"分到四侧；同一台设备分别判南北一次、判东西一次，于是可同时进两侧。
+--  GetEquipmentPositions()          ARRAY               两层流程的"内层=设备"：取视图内设备世界坐标，按最近边分侧，只留位置本身。
+--  GetInstrumentPositions()         ARRAY               同上，但要素是仪表（LimitDbelementGet.GetInstInView），供仪表点位图二层用。
+--  GetTubiMessage()                 ARRAY               取视图内 TUBI，过滤后按"正南北/正东西"判方向，把更靠近边界的那个端点归到对应侧（管嘴层用）。
+--  GetPipelineIntersection()        ARRAY               取视图内 PIPE，在 volume 的北/东/南/西/上/下六个面上求管道段与平面的交点；上/下两面的交点再按 east/north 分派到四侧，最后每侧调 .GetPipelineMessage()。
+--  GetPipelineMessage(ARRAY,STRING,VOLUME)   ARRAY               把一条管道交点记录打包成引线标注 message：贴边 gap、BOP EL 文字、SYTM 选样式。
+--  GetPipelineAndPlaneIntersection(ARRAY,PLANE,VOLUME)   ARRAY               对每条 PIPE 的每条 BRANCH，把"branch + 非 ATTA/TUBI 成员 + branch"串成点序列，逐段建 LINE 与 !plane 求交，交点落在线段内且在视图范围内才收。
+--  GenerateSytmNote(ARRAY)          -                   按通用 message 建一个 SYTM 引线标注（SLABEL）：DDNM 挂元素、XYPS/APOF/BPOF/CPOF 定位、写文字、以 [12] 作样式引用名。
+--  GenerateGridNote(ARRAY)          -                   轴网注记专用：DDNM 后读 !!ce.ddnmxy 求相对锚点偏移，再按 SYTM 名里的EAST/WEST/NORTH/SOUTH 选 XYPS 与 BPOF 偏移（缺省按南侧）；CPOF 固定 0 0。
+--  PositionEastSort(ARRAY)          ARRAY               按 POSITION 的 east 做冒泡排序（升序）。
+--  PositionNorthSort(ARRAY)         ARRAY               按 POSITION 的 north 做冒泡排序（升序）。
+--  GenerateLDIM(STRING,STRING)      -                   建一条空白 LDIMENSION 作为后续 DPOINT 的容器（本对象内建 LDIM 只此一处）。
+--  GenerateDpoi(ARRAY)              -                   为一个尺寸链逐点建 DPOINT，并按点序推进进度条。
+--  ChangeLdim()                     -                   消除尺寸链显示不刷新的 bug：把每个 LDIM 的 Lchain 先置 false 再置 true。
+--  GenerateDimesionLabel(DBREF,STRING,STRING)   -                   建一个单行 SLABEL：ALIGN Bbody、XYPS 与三组偏移全 0，文字与样式由入参给出。
+--  GetPipeMessage(ARRAY,STRING,STRING)   ARRAY               把一组"交点 + 管道构件"记录转成引线标注 message 数组（按方向给 ±30 贴边偏移）。
+--  DrawGridCentrelines()            -                   PDMS 版轴网中心线：CE 先切回 VIEW，建 <view>-gridcentrelines 图层与一个 VNOTE锚点（XYPS=view.xypos），按 XGRD 画竖线、YGRD 画横线，均从视图一边贯到对边。
+--  IsGridCoordDrawn(ARRAY,REAL)     BOOLEAN             判断某个轴网坐标是否已经画过（同一位置常有多段 SCTN，用于去重）。
+--  DetectDataModel()                STRING              探测当前是 E3D 还是 PDMS。banner 读不到 → 转能力探测；读到了交给.DecideModel() 按原文判。
+--  DecideModel(STRING)              STRING              按 banner 原文判模型：先认 'Everything'、再认 'E3D'（都算 E3D），再认 'PDMS'；都认不出转能力探测（不默认猜 E3D）。
+--  DetectDataModelByCapability()    STRING              能力探测：看库里有没有 GRIDFA（E3D 的轴网族）或 SCTN（PDMS 的轴网段）；两次 coll 各自单独兜底，coll 抛错即视为没有该类元素。
+--  IsE3D()                          BOOLEAN             判断当前数据模型；.dataModel 未设置时先调 .DetectDataModel() 并把结果缓存。
+--  GetGridPlanesE3D(STRING)         ARRAY               E3D 取某方向轴网平面：先在选中轴网下按 GRDAXE 收 GRIDFA，一个都没有就整库收（打印一行说明），再对每个 GRIDFA coll all gridpl 收平面。
+--  GridLabelE3D(DBREF)              STRING              取 E3D 轴网平面的标注文字：优先 idplane（平面编号），取不到退回 desc，再退回元素名。
+--  SortPlaneEast(ARRAY)             ARRAY               按平面 pos.wrt(world).east 做冒泡排序（升序）。GRIDPL 没有 posstart，故不能复用 .PositionEastSort()。
+--  SortPlaneNorth(ARRAY)            ARRAY               按平面 pos.wrt(world).north 做冒泡排序（升序）。
+--  GetGridE3D()                     ARRAY               E3D 版轴网取数，流程与 .GetGrid() 的 PDMS 分支一致（判范围 → 排序 → 去重→ 出四边注记），只是取数换 GRIDPL、坐标换 pos.wrt(world)、标签换 GridLabelE3D()。
+--  DrawGridCentrelinesE3D()         -                   E3D 版轴网中心线：与 .DrawGridCentrelines() 同一套画法（图层 + VNOTE 锚点 +贯通 STRAIGHT、线型 8004、颜色 2），取数换成 GRIDPL 的 pos.wrt(world)。
+--  LabelGap(DBREF,DBREF)            REAL                按两个相邻标注的 SYTM 样式名（.tmrf.name）查表给出避让间距，供 .SortLabel() 用。
+--  SetSlabText(STRING)              -                   薄壳，转发 TextWriter.WriteSlab()：把文字写进当前标注（!!ce）的文字属性，不经过命令行词法分析，管名里的英寸单引号不会截断字符串。
+--  GetEquipmentLabels()             ARRAY               给视图内每台设备生成"设备名 + EL"引线标注 message，按离哪条边最近选侧，样式固定 <drawing>/DIMLABELS/<SIDE>-Bbody，并进管道引线标注数组一起画。
+--
+------------------------------------------------------------------------
+define object DimensionGenerator
 	member .view is dbref
 	member .grid is dbref
 	--【本次新增·按你的要求】进度条用：base = 本阶段起点百分比，span = 本阶段宽度百分比

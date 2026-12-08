@@ -1,4 +1,88 @@
-﻿------------------------------------------------------------------
+﻿------------------------------------------------------------------------
+--
+-- File:            LayoutToolMain.pmlfrm
+--   Type:          Form Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 本表单是全插件唯一的用户界面：配置切图范围、DrawList、图幅与视图参数，
+-- 保存 / 载入多套视图配置，按图纸种类建 DRWG / SHEE / VIEW 并自动完成
+-- 标注、范围标记与表格，另提供 DXF / DWG 批量导出与 drawlist XML 读写。
+-- 窗体两个页签：Config（范围与生成）＝主流程入口，Export（表格与导出）。
+-- 主流程 .MethodGenerateView() 串起 DrawingGenerator / SheetGenerator /
+-- LabelGenerator / NoteGenerator / DimensionGenerator 与表格生成。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  LayoutToolMain()                 -                   构造函数。设按钮底色（必点项 6、Generate 4），挂上两页所有按钮与 list 的callback，填充四个下拉框的候选值，写默认值（比例 30、相对标高 0、导出 DXF/DWG、两表 xPos / yPos），最后调 .MethodSetDrawingSize()、.initialise()。
+--  MethodNozzleOrieFor(DBREF,STRING)   -                   对指定 VIEW 生成管口注记（NozzleOrientationGenerator），成功后转调.MethodGenerateTableFor(view,'NOZZ',orie) 出管口方位表；卧式图最后再调 PlaceNozzleLabels 让 MINTELL 自动排布管口标注；按 Generate() 的状态OK / NOVIEW / NOEQUI / NOMATCH / NONOZZ 分别提示（卧式报尺寸点数、立式报角度线数）。
+--  MethodAddSheet()                 -                   AddDraw 按钮。用 DrawingExporter.CollectSheets() 取当前 DRAWING 下的 SHEET，逐项与 listSheet 现有内容比对去重后追加。
+--  MethodClearSheet()               -                   ClearSel. 按钮。按 listSheet.val 删除选中项（DeleteFrom(sel,1)）。
+--  MethodClearAllSheet()            -                   ClearAll 按钮，listSheet.clear()。
+--  MethodExportDraw()               -                   Export 按钮。取 listSheet 内容、optionExportFormat 选择、textExportPath，交给 DrawingExporter.Export() 批量导出 DXF / DWG，按返回状态给提示（OK / PARTIAL / NOSHEETS / NOFORMAT / NOPATH / BADOPTIONS）。
+--  MethodLimitsNoteFor(DBREF)       BOOLEAN             用 LimitsNoteGenerator 在视图四角画切图范围标记并放北向标，sheetSize 取 .textDrawingSize。
+--  MethodGenerateLimitsNote()       -                   取 !!ce 当 VIEW，转调 .MethodLimitsNoteFor()；失败时 alert 提示看命令行。
+--  suppgrid()                       -                   Tables/Supp 的 Regen；也是老版同名命令行入口。转发 .MethodGenerateTable('SUPP')。
+--  pipegrid()                       -                   老版同名入口，转发 .MethodGenerateTable('PIPE')。
+--  minstgrid()                      -                   老版同名入口，转发 .MethodGenerateTable('INST')。
+--  mnozzlegrid()                    -                   老版同名入口，转发 .MethodGenerateTable('NOZZ')。
+--  PadCell(STRING,REAL)             STRING              把字符串右补空格到宽度 !w（PML 无 rjust）；unset 当空串，已够长原样返回。
+--  FillTableList(STRING,ARRAY)      -                   向 GridGenerator 要该表种的表头（TableConfig 后读 .headers），把 !rows 与表头写进界面：SUPP → listSuppTable，其它 → listPipeTable。
+--  PrimaryTableKind()               STRING              按 .optionLayoutKind 判断第一张表该出哪种：EquiLayout→EQUI、InstLayout→INST、*NozzleLayout*→NOZZ，其余→PIPE。
+--  RegenPrimaryTable()              -                   Tables/Pipe 的 Regen。先用 .PrimaryTableKind() 按图纸种类定表种，再调 .MethodGenerateTable(kind)。
+--  TableOriginFor(STRING)           STRING              取表格原点：SUPP 用 textSuppTableX / Y，其它用 textPipeTableX / Y；两个值都大于 0.1 才采用（先剥掉 .string() 带出的 mm），否则回落 .TableOrigin(!kind)。
+--  TableOrigin(STRING)              STRING              按 .textDrawingSize 现算表格原点：Y = 图幅高 − 70；SUPP 的 X = 图幅宽 − 139，其它 X = 30。图幅文本解析失败时回落 A0（1189 × 841）。
+--  MethodAutoTables(DBREF)          -                   生成图纸后自动出表。按图纸种类定表种（EquiLayout→EQUI、InstLayout→INST、*NozzleLayout*→NOZZ、其余→SUPP + PIPE），逐个用 GridDataGet.GetRows 取数、.FillTableList 同步界面 list、GridGenerator（parentSlab = view.owner）画到 SHEE 下。
+--  MethodGenerateTable(STRING)      -                   定目标视图后转调 .MethodGenerateTableFor()：!!ce 是 SHEE 时取其下第一张VIEW；不是 VIEW 时先执行 view 命令再取 !!ce。
+--  RelativeElevation()              REAL                读 .textRelativeElev（单位 mm）作为全插件统一的相对标高；所有算标高之处（支架 / 管线 / 仪表表、设备 EL 与管道 BOP EL 标注）都减掉它。
+--  MethodGenerateTableFor(DBREF,STRING,STRING)   -                   带显式视图出表：TableOriginFor 定原点、RelativeElevation 取标高、GridDataGet取数、FillTableList 同步 list，GridGenerator（parentSlab = view.owner）画到 SHEE 下。
+--  initialise()                     -                   取 current project 的 code 与系统日期，拼出图纸名默认值 <项目号>_<年><月><日>；该目录存在时，再把 <目录>\<项目号>_<日期>.xml 写进 .textDrawlistConfig。
+--  MethodCurrentDrawlist()          -                   取当前文档视图 drawlist 的成员名，追加进 listDrawList 并 sortunique 回写。
+--  MethodLimitValue()               -                   Distance 旁的 ± 按钮。把 btnLimitValue 与六个 ± 按钮的 tag 在 '+' / '-'之间整体翻转，决定 .MethodAddSubValue() 是加还是减。
+--  MethodAddSubValue(STRING)        -                   六个范围框的 ± 按钮回调。把 .textLimitValue 的数值按当前 tag 加到 / 减到!direction 指定的框，再 .MethodShowAidBox() 重画范围。
+--  MethodPickLimit()                -                   Pick 按钮。建一个 EDGPACKET（两个定位点 P1 / P2，action 为!!LayoutToolMain.PickPoint(!this.return)），setPick(7) 后加入 edgCntrl 开始拾取。
+--  MethodClipView()                 -                   Clip 按钮。按按钮底色在开 / 关间切换：关闭时对每个 GPH3DDESIGN 调clipBox.disable()；开启时按六个范围值算 xlen / ylen / zlen 与中心执行 Clip，再逐个 clipBox.enable()。
+--  MethodSaveView()                 -                   SaveView 按钮。校验图纸名非空、六个范围值已填，把范围（POSITION）、视图位置、比例、轴网、方向、类型、DrawList、RemoveList、layoutKind、relativeElev 写进.memberViewConfig，再调 .SaveViewConfig() 收进列表。
+--  SaveViewConfig()                 -                   把 .memberViewConfig 收进 .memberViewList（列表为空直接 append，否则按 .eq查重，不重复才 append），再重建 listViewList 的行（序号 + 视图名）。
+--  MethodCopyView()                 -                   Copy 按钮。取选中配置，按 <原名>Copy、<原名>Copy-1…… 找不重名的新名字（最多试到 500），调 .BuildViewCopy() 深拷贝后 append 进列表并选中新行。
+--  MethodShowViewLimts(STRING)      -                   ViewList 选中回调（构造函数传 'CE'）。先 aid clear all，再为每条配置画 aid box；选中行且 !message eq 'CE' 时把该配置的范围 / 位置 / 比例 / 轴网 / 方向 / 类型 /DrawList / RemoveList / layoutKind / relativeElev 载回表单；末尾 .MethodReSize()。
+--  MethodRemoveViewLimt()           -                   Remove 按钮。按 listViewList.val 删掉选中配置（DeleteFrom + Compress），重建列表行，再 .MethodShowViewLimts('ALL')。
+--  MethodRemoveAllViewLimt()        -                   ClearAll 按钮。清空 .memberViewList 与 listViewList，并 aid clear all。
+--  MethodUpdateViewSetting()        -                   Update 按钮。把表单当前值（名称、范围、位置、方向、类型、比例、轴网、DrawList、RemoveList、layoutKind、relativeElev）写回选中那条 ViewConfig，重建列表后 .MethodShowViewLimts('CE')。
+--  PickPoint(ARRAY)                 -                   EDG 拾取回调（.MethodPickLimit 里注册的 action）。从 !data[1] 取元素与位置，第 1 点写 From 三框、第 2 点写 To 三框；元素的 owner 是 SCTN 时改记该 owner，最后 .MethodShowAidBox()。
+--  MethodAddDrawListMember()        -                   AddList 的 AddCE。当前元素类型在白名单（GPWL/GPSET/SITE/ZONE/PIPE/EQUI/STRU/HVAC/REST/FRMW/SBFR/SCTN/GENSEC）内时，把 name 追加进 listDrawList 并 unique()。
+--  MethodAddRemoveListMember()      -                   RemoveList 的 AddCE。同样是类型白名单，通过后把 name 追加进listRemoveList 并 unique()。
+--  MethodClearDrawListMember()      -                   AddList 的 ClearCE。按 listDrawList.val 取选中行，DeleteFrom(sel,1) 后回写。
+--  MethodClearRemoveListMember()    -                   RemoveList 的 ClearCE。按 listRemoveList.val 取选中行，DeleteFrom(sel,1) 后回写。
+--  MethodClearDrawListAll()         -                   AddList 的 ClearAll，清空 listDrawList。
+--  MethodClearRemoveListAll()       -                   RemoveList 的 ClearAll，清空 listRemoveList。
+--  MethodLoadDrawlistFile()         -                   Load 按钮。用 XmlGenerator.LoadXmlFile 读 .textDrawlistConfig 指向的 XML，第 1 / 2 / 3 项分别回填 listDrawList、listRemoveList、.memberViewList，再重建列表行。
+--  MethodOpenDrawlistFile()         -                   Brower... 按钮。弹 PMLFILEBROWSER('SAVE') 选 XML，把路径写进.textDrawlistConfig；返回空文件名时写 '%PDMSUSER%\Drawlist.xml'（原文未展开）。
+--  MethodExportDrawlistFile()       -                   Export 按钮。用 XmlGenerator.GenerateXmlFile 把 listDrawList、listRemoveList、.memberViewList 写到 .textDrawlistConfig 指定的 XML。
+--  MethodSetDrawingSize()           -                   Size 下拉回调（构造函数里也直接调一次）。把选中图幅的尺寸文本写进.textDrawingSize 并设为不可编辑；视图位置默认取半幅（宽 / 2、高 / 2）。
+--  MethodNearViewSize()             -                   Near 按钮。在比例表 1……600 里找第一个能把当前范围放进图幅的比例，写.textScale 与 .textViewSizeX / Y；Detail 模式按 2×2 四视图各算一次取最保守值，格子 = 半幅 − 8mm，四视图都放不下时退回比例表最大档。
+--  MethodReSize()                   -                   ReSize 按钮。按 .textScale 与当前方向重算 .textViewSizeX / Y：D/U 取E-W × N-S，N/S 取 E-W × U-D，E/W 取 N-S × U-D，斜向用 ISO 系数；Detail 模式固定为「半幅 − 8mm」。
+--  MethodDrawlistScope()            -                   DrawList 按钮。按当前文档视图的 drawlist 成员建 volume，把 E/N/U 起止填进六个范围框，再 .MethodShowAidBox()。
+--  MethodCurrentScope()             -                   CE 按钮。用当前元素 !!ce 建 volume，把 from / to 的 E/N/U 填进六个范围框，图纸名改成 <当前元素名>_Drwg，再调 .MethodShowAidBox() 画范围框。
+--  MethodGenerateView()             -                   Generate 按钮，主流程：同名 DRWG 确认后删除 → DrawingGenerator 建图（Detail 走 GenerateSheet + 四视图 V1 N / V2 E / V3 D / V4 ISO3 后返回）；否则建 SHEE 并按 <图名>/S/V 定位视图，按 layoutKind 分派：Nozzle→管口方位图、General→只建图、其余→标注 + 范围标记 + 自动出表，末尾 sheetupdate()。
+--  MethodGrid()                     -                   GRID 按钮。把当前元素名写进 .textGrid（生成时当轴网用）。
+--  MethodRegi()                     -                   REGI 按钮。当前元素类型是 REGI 时把名字写进 .textRegi（生成时 $!regi 执行它），否则 alert 提示 'Please select REGI'。
+--  MethodShowAidBox()               -                   aid clear all 后按六个范围值画 1 个 aid box（fill off）。
+--  BuildViewCopy(ANY,STRING)        ANY                 MethodCopyView 的成员拷贝体。新建 ViewConfig，逐成员拷 viewLimitFrom / To、方向、类型、比例、轴网、layoutKind、relativeElev；viewPosition / drawlist /removelist 逐项 append 深拷贝（PML 数组是引用语义，不能直接赋值）。
+--
+------------------------------------------------------------------------
+------------------------------------------------------------------
 $(
 --	作者：		LayoutTool contributors
 --	描述：		用于生成平面图
@@ -64,7 +148,7 @@ title 'Layout Tool'
 				frame	.frameDrawingSetting			|Drawing Setting|			anchor l+r+t				at			xMAX.frameDrawlistConfig+0.5				ymax+0.5
 					--【本次新增·按你的要求】图纸种类选项：
 					--   General / PipeLayout / EquiLayout / InstLayout /
-					--   NozzleLayout(Vertical) / NozzleLayout(Horizontal)
+					--   NozzleLayout(Vertical) / NozzleLayout(Horizontal) / Detail
 					--   后两项是管口方位图：Vertical 走立式设备那一套、Horizontal 走卧式设备那一套。
 					--   【宽度 = 17】按你的要求比 Name（19）再短 2 个单位；
 					--   收起时超长的选项文字会被截断，展开列表里仍是完整文字。
@@ -250,10 +334,10 @@ define method .LayoutToolMain()
 	!this.optionDrawingSize.callback			=		|!this.MethodSetDrawingSize()|
 	--【本次新增·按你的要求】图纸种类选项取值（与表单定义里的 .optionLayoutKind 一一对应）：
 	--   General / PipeLayout / EquiLayout / InstLayout /
-	--   NozzleLayout(Vertical) / NozzleLayout(Horizontal)
+	--   NozzleLayout(Vertical) / NozzleLayout(Horizontal) / Detail
 	--   dtext 是显示文本，rtext 是 .selection() 的返回值；两者设为同一组名字，
 	--   后续逻辑直接比较 .selection() 即可。后两项是管口方位图（立式 / 卧式）。
-	!layoutKindString								=		|General/PipeLayout/EquiLayout/InstLayout/NozzleLayout(Vertical)/NozzleLayout(Horizontal)|
+	!layoutKindString								=		|General/PipeLayout/EquiLayout/InstLayout/NozzleLayout(Vertical)/NozzleLayout(Horizontal)/Detail|
 	!layoutKindArray									=		!layoutKindString.split('/')
 	!this.optionLayoutKind.dtext					=		!layoutKindArray
 	!this.optionLayoutKind.rtext					=		!layoutKindArray
@@ -341,6 +425,7 @@ define method .MethodNozzleOrieFor(!view is dbref,!orie is string)
 		endif
 		--【本次新增·按你的要求】管口标注完成后**自动生成管口方位表**
 		!this.MethodGenerateTableFor(!view,'NOZZ',!orie)
+
 	elseif(!status eq 'NOVIEW')then
 		!!alert.message('Please make a VIEW current, then try again.')
 	elseif(!status eq 'NOEQUI')then
@@ -1169,31 +1254,13 @@ define method .MethodCopyView()
 		!!alert.Message('Cannot find a free name for the copy')
 		return
 	endif
-	!copy = object ViewConfig()
-	!copy.viewName = !newName
-	!copy.viewLimitFrom = !src.viewLimitFrom
-	!copy.viewLimitTo = !src.viewLimitTo
-	!copy.viewDirection = !src.viewDirection
-	!copy.viewType = !src.viewType
-	!copy.viewScale = !src.viewScale
-	!copy.viewGrid = !src.viewGrid
-	!copy.layoutKind = !src.layoutKind
-	!copy.relativeElev = !src.relativeElev
-	!copy.viewPosition = object array()
-	do !k indices !src.viewPosition
-		!copy.viewPosition.append(!src.viewPosition[$!k])
-	enddo
-	!copy.drawlist = object array()
-	do !k indices !src.drawlist
-		!copy.drawlist.append(!src.drawlist[$!k])
-	enddo
-	!copy.removelist = object array()
-	do !k indices !src.removelist
-		!copy.removelist.append(!src.removelist[$!k])
-	enddo
-	--【稳健】老 XML 载入的行里可能有空值成员（unset）；出错只提示、不生成半成品副本。
-	--   （PML 里 handle 保护的是它**前面**的语句，处理体在 handle 与 endhandle 之间。）
+	--【修正·23.165】原来这 8 条赋值 + 3 个 do 循环平铺在这里，下面的 handle 却挂在
+	--   !copyBad = false 后面 —— handle 只兜「紧邻它前面那一条命令」，等于一条都没护住。
+	--   老 XML 载入的视图成员是 unset 时（!src.drawlist 没设 → do ... indices 直接报类型错），
+	--   点 Copy 就是未捕获异常、按钮失灵 —— 正是上面注释想防的那种情况。
+	--   按 23.160 的办法把整块抽成方法 .BuildViewCopy()，handle 紧跟「这次调用」。
 	!copyBad = false
+	!copy = !this.BuildViewCopy(!src,!newName)
 	handle any
 		!copyBad = true
 	endhandle
@@ -1520,6 +1587,95 @@ define method .MethodNearViewSize()
 	!scaleListArray			=		!scaleListString.split('/')
 	!drawingSizeX			=		!this.textDrawingSize.val.before(' ').real()
 	!drawingSizeY			=		!this.textDrawingSize.val.after(' ').real()
+  --【23.167·Detail】四视图（2×2：N / E / D / ISO3）的比例：
+  --   先**逐个视图**各算一次它放得进自己格子的最小比例（N/E/D/ISO3 四套投影各不相同），
+  --   再取四者中**最保守**的那个（数值最大 = 图最小，保证四张都放得下），四张统一用它。
+  --   格子 = 半幅再留 8mm 间隙；逐层 if、不用 and 组合条件（见 23.143 的教训）。
+  !nearKind = !this.optionLayoutKind.selection()
+  if(!nearKind eq 'Detail')then
+    !qX = !drawingSizeX / 2 - 8
+    !qY = !drawingSizeY / 2 - 8
+    !lenE = abs(!this.textFromEast.val - !this.textToEast.val)
+    !lenN = abs(!this.textFromNorth.val - !this.textToNorth.val)
+    !lenU = abs(!this.textFromUp.val - !this.textToUp.val)
+    -- 0 = 该视图在比例表里没有能放下的比例
+    !nN = 0
+    !nE = 0
+    !nD = 0
+    !nI = 0
+    do !scale value !scaleListArray
+      !s = !scale.real()
+      !xLen = !lenE / !s
+      !yLen = !lenN / !s
+      !zLen = !lenU / !s
+      -- 视图1 N（看北）：宽 = E-W，高 = U-D
+      if(!nN eq 0)then
+        if(!xLen lt !qX)then
+          if(!zLen lt !qY)then
+            !nN = !s
+          endif
+        endif
+      endif
+      -- 视图2 E（看东）：宽 = N-S，高 = U-D
+      if(!nE eq 0)then
+        if(!yLen lt !qX)then
+          if(!zLen lt !qY)then
+            !nE = !s
+          endif
+        endif
+      endif
+      -- 视图3 D（俯视）：宽 = E-W，高 = N-S
+      if(!nD eq 0)then
+        if(!xLen lt !qX)then
+          if(!yLen lt !qY)then
+            !nD = !s
+          endif
+        endif
+      endif
+      -- 视图4 ISO3：宽 = 0.866*(x+y)，高 = 0.5*(x+y)+z（与单视图分支同一套系数）
+      if(!nI eq 0)then
+        !xI = 0.866025 * (!xLen + !yLen)
+        !yI = 0.5 * (!xLen + !yLen) + !zLen
+        if(!xI lt !qX)then
+          if(!yI lt !qY)then
+            !nI = !s
+          endif
+        endif
+      endif
+    enddo
+    -- 四者取最保守（数值最大 = 图最小）
+    !need = !nN
+    if(!nE gt !need)then
+      !need = !nE
+    endif
+    if(!nD gt !need)then
+      !need = !nD
+    endif
+    if(!nI gt !need)then
+      !need = !nI
+    endif
+    -- 任何一个视图连比例表最大档都放不下 → 退回最大档，避免"什么都不设"
+    !allFit = true
+    if(!nN eq 0)then
+      !allFit = false
+    endif
+    if(!nE eq 0)then
+      !allFit = false
+    endif
+    if(!nD eq 0)then
+      !allFit = false
+    endif
+    if(!nI eq 0)then
+      !allFit = false
+    endif
+    if(!allFit.not())then
+      !need = !scaleListArray[!scaleListArray.size()].real()
+    endif
+    !this.textScale.val = !need
+    !this.textViewSizeX.val = !qX
+    !this.textViewSizeY.val = !qY
+    return
+  endif
 	
 	!direction				=		!this.optionDirection.selection()
 	if(!direction eq 'D' or !direction eq 'U')then
@@ -1575,6 +1731,13 @@ endmethod
 ---------------------------------------------------------------------------
 --计算View的比例
 define method .MethodReSize()
+  --【23.167·Detail】四视图模式下「视图尺寸」就是单张图占的地盘（四分之一图幅，含 8mm 间隙）
+  !szKind = !this.optionLayoutKind.selection()
+  if(!szKind eq 'Detail')then
+    !this.textViewSizeX.val = !this.textDrawingSize.val.before(' ').real() / 2 - 8
+    !this.textViewSizeY.val = !this.textDrawingSize.val.after(' ').real() / 2 - 8
+    return
+  endif
 	!direction				=		!this.optionDirection.selection()
 	!scale					=		!this.textScale.val
 	if(!direction eq 'D' or !direction eq 'U')then
@@ -1741,6 +1904,48 @@ define method .MethodGenerateView()
 	!SheetGenerator.viewScale			=	!this.textScale.val.STRING()
 	!SheetGenerator.viewType			=	!this.optionViewType.selection()
 	
+  --【23.167·Detail】一张 SHEE 上 2×2 四个视图：从左往右、从上往下 = N / E / D / ISO3。
+  --   四张图共用同一模型中心与同一比例，只换方向与图纸位置；**不跑任何标注/表格**。
+  --   不走 SheetGenerator.Generate 的 SHEE 那条路：它固定只建一个 /S/V。
+  if(!layoutKind eq 'Detail')then
+    !dW = !this.textDrawingSize.val.before(' ').real()
+    !dH = !this.textDrawingSize.val.after(' ').real()
+    !dQW = !dW / 2 - 8
+    !dQH = !dH / 2 - 8
+    !dCenter = !viewList[$!sel].viewLimitFrom.MidPoint(!viewList[$!sel].viewLimitTo)
+    !dScale = !this.textScale.val.STRING()
+    !dVType = !this.optionViewType.selection()
+    -- 方向用 Rtext（.selection() 返回的就是 Rtext）：ISO3 = E 45 N 35.26 D，与表单 directionRtextArray 第 9 项一致
+    !dNames = object array()
+    !dNames[1] = 'V1'
+    !dNames[2] = 'V2'
+    !dNames[3] = 'V3'
+    !dNames[4] = 'V4'
+    !dDirs = object array()
+    !dDirs[1] = 'N'
+    !dDirs[2] = 'E'
+    !dDirs[3] = 'D'
+    !dDirs[4] = 'E 45 N 35.26 D'
+    !dCx = object array()
+    !dCx[1] = !dW / 4
+    !dCx[2] = !dW * 0.75
+    !dCx[3] = !dW / 4
+    !dCx[4] = !dW * 0.75
+    !dCy = object array()
+    !dCy[1] = !dH * 0.75
+    !dCy[2] = !dH * 0.75
+    !dCy[3] = !dH / 4
+    !dCy[4] = !dH / 4
+    !SheetGenerator.GenerateSheet(!SheetGenerator.sheetName,!SheetGenerator.sheetSize)
+    do !q from 1 to 4
+      !dViewName = !SheetGenerator.sheetName + '/' + !dNames[$!q]
+      !SheetGenerator.GenerateView(!SheetGenerator.drawingName,!dViewName,!dDirs[$!q],!dCenter,!dScale,!dVType,!dQW.STRING(),!dQH.STRING(),!dCx[$!q].STRING(),!dCy[$!q].STRING())
+      !SheetGenerator.GenerateVsection(!SheetGenerator.drawingName,!dViewName,!viewList[$!sel].viewLimitFrom,!viewList[$!sel].viewLimitTo)
+      !SheetGenerator.GenerateLaye(!dViewName,!dDirs[$!q],!dCx[$!q].STRING(),!dCy[$!q].STRING())
+    enddo
+    !SheetGenerator.sheetupdate()
+    return
+  endif
 	!SheetGenerator.Generate('SHEE')
 	
 	---------------------------------------------------------------------------
@@ -1875,3 +2080,33 @@ define method .MethodShowAidBox()
 endmethod
 
 ---------------------------------------------------------------------------
+---------------------------------------------------------------------------
+--【修正·23.165】MethodCopyView 的成员拷贝体（成员名、拷贝顺序与原代码一字未改）。
+--   抽成方法只有一个目的：让调用方能用**一句** handle 把整段兜住
+--   （PML 的 handle 只保护它前面那一条命令，平铺的十条赋值无法共用一条 handle）。
+--   !src 任一派生成员是 unset 都会在赋值处抛出，由调用方 handle 兜住并提示，不生成半成品副本。
+define method .BuildViewCopy(!src is any,!newName is string) is any
+	!copy = object ViewConfig()
+	!copy.viewName = !newName
+	!copy.viewLimitFrom = !src.viewLimitFrom
+	!copy.viewLimitTo = !src.viewLimitTo
+	!copy.viewDirection = !src.viewDirection
+	!copy.viewType = !src.viewType
+	!copy.viewScale = !src.viewScale
+	!copy.viewGrid = !src.viewGrid
+	!copy.layoutKind = !src.layoutKind
+	!copy.relativeElev = !src.relativeElev
+	!copy.viewPosition = object array()
+	do !k indices !src.viewPosition
+		!copy.viewPosition.append(!src.viewPosition[$!k])
+	enddo
+	!copy.drawlist = object array()
+	do !k indices !src.drawlist
+		!copy.drawlist.append(!src.drawlist[$!k])
+	enddo
+	!copy.removelist = object array()
+	do !k indices !src.removelist
+		!copy.removelist.append(!src.removelist[$!k])
+	enddo
+	return !copy
+endmethod

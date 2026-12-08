@@ -1,4 +1,38 @@
-﻿define object TextWriter
+﻿------------------------------------------------------------------------
+--
+-- File:            TextWriter.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 全插件唯一一份"把文字写进当前图元"的实现，三级兜底：
+-- ① 对象接口（!!ce.atext / !!ce.btex 等属性赋值，不经命令行词法分析）
+-- ② |...| 定界命令形式（单引号在 |...| 内是普通字符）
+-- ③ 转义后（' → "、| → /）再用命令形式写，并打印替换后的文字供核对。
+-- 为什么需要：PML 命令里 'BTEX $!note' 是先代入再按语法解析，文字中
+-- 出现单引号（如英寸写法 1/2'SSH900）会被截断报 (47,50)。
+-- 各生成器保留自己原来的方法名做薄壳（SetSlabText / SetCellText /
+-- SetTextSafe），实现全部转调本对象，写入目标沿用 !!ce。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  SafeText(STRING)                 STRING              把可能为 unset 的变量换成空串，避免 unset 参与拼接时报错。
+--  WriteSlab(STRING)                BOOLEAN             写 SLABEL / 尺寸链文字（#ATEXT 那套）：先试对象接口 atext、atex，再试 ATEXT / ATEX 的 |...| 命令形式，都不行则转义后用命令形式写。
+--  WriteNote(STRING)                BOOLEAN             写注记文字（#ATEX 那套：BTEX / BTEXT），与 .WriteSlab() 同构，只是 codeword 换成 btex / btext；命令兜底只发 BTEX 一条。
+--
+------------------------------------------------------------------------
+define object TextWriter
 	--【23.162 新增】全插件唯一的"写文字"实现。
 	--   背景：同一套三级兜底（① 对象接口 ② |...| 定界命令 ③ 转义后命令形式）
 	--   原来在 6 个文件里各抄了一份，共 232 行，且已经出现版本漂移

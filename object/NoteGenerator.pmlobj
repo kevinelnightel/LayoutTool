@@ -1,4 +1,38 @@
-﻿define object NoteGenerator
+﻿------------------------------------------------------------------------
+--
+-- File:            NoteGenerator.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 在视图对应的注记图层上，为视图范围内的每台设备画一组"注记"：
+-- 一个 VNOTE（DDNM 记为 "<类型> <名字>"）加南北、东西两条中心线，
+-- 中心线端点被裁到视图范围内。图层名按绘图种类区分：
+-- EquiLayout → <视图名>-EQUINOTE，InstLayout → <视图名>-INSTNOTE，
+-- 其它（管道图等）→ <视图名>-NOTES。
+-- 元素清单统一取 LimitDbelementGet.GetEquiInView()，与本插件
+-- 尺寸标注/名称标注/设备表同一口径。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  Generate()                       -                   按 .layoutKind 定图层名 → 建 LimitDbelementGet 取视图范围内设备 →建 LabelGenerator 并把该图层设为当前层 → 逐台调 .Generatevnote()。
+--  Generatevnote(POSITION,POSITION,DBREF)   -                   对一个设备算四条中心线端点（南北向、东西向各一条，均过设备中心），把端点裁到 !from / !to 范围内，再在当前位置建 VNOTE 与两条 STRAIGHT。设备名文本已停用（原两条 #POSN / #POSE 文本整段注释），改由 LabelGenerator出带引线的设备名标注。
+--  SetTextSafe(STRING)              -                   薄壳，转发到 TextWriter.WriteNote()，把文字安全写进当前图元。
+--  SafeText(STRING)                 STRING              薄壳，转发到 TextWriter.SafeText()，避免 unset 参与字符串拼接时报错。
+--
+------------------------------------------------------------------------
+define object NoteGenerator
 	--用来在draft里生成note
 	member .view is dbref
 	--【本次新增·按你的要求】图纸种类（Drawing Setting 的 Layout 选项）：

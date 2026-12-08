@@ -11871,3 +11871,704 @@ copy /Y "E:\AVEVA\Addin\PMLLIB\LayoutTool\backup\ViewAnnotation.pmlobj.before23.
   标注**自动退回旧的圆形判据**（不会崩，只是长文字仍可能叠）。所以如果设备图仍然重叠，
   第一个要看的就是"文字能不能读回来"。
 - 若长文字仍叠，可把 `.CostCalculation` 里外框系数 `0.62`（字宽/字高比）调大，或把重叠代价 600 再提高。
+
+### 23.165 三处 handle 兜错位修正（取数 / 方位图锚点 / 表单 CopyView）
+
+> 起因：接手时通读 11 月的未记录改动，发现三处是**同一个根因** —— PML 的 `handle` 只兜「紧邻它前面那一条命令」
+> （23.160 已定过的铁律）。三处都把 `handle` 写在了「一条永不失败的赋值」后面，真正会抛的那条命令反而是裸的。
+
+#### 一、F1 `LimitDbelementGet.GetDrawListElement()` —— ADDE/REME 名解析未兜
+
+| 项 | 改前 | 改后 |
+|---|---|---|
+| 顺序 | `!gotDr=false` → `!srch=object DBREF()` → `!srch=!mName` → `!gotDr=true` → `handle any` | `!gotDr=true` → `!srch=object DBREF()` → `!srch=!mName` → **`handle any` 紧跟这条赋值** |
+| 兜住的对象 | `!gotDr = true`（常量赋值，永不失败）＝**等于没兜** | `!srch = !mName`（字符串→DBREF 隐式转换，会抛） |
+| 失败判定 | 无 | `if(!gotDr)then !gotDr = !srch.unset().not() endif` —— 补住「不抛异常、只返回空引用」那种失败 |
+
+影响：ADDE/REME 的 `Idname` 在库里存的是**名字**（E-14），本库有斜杠名、元素被删时解析会失败；
+原来异常直接冲出这个取数方法 → 标注 / 尺寸 / 表格**全空**。现在只影响该条目，退回 `addscope` 那一支（原设计）。
+
+⚠ **更正一条我先前的误判**：中途我把 `if(!gotDr)` 读成「取反」，据此认为剪枝分支写反了。
+实际上 `!gotDr` 就是变量本身（`!` 是变量前缀，见 §0 铁律 7），`if(!gotDr)` ＝ gotDr 为真 ＝ **解析成功**，
+分支方向本来就是对的。**只有 handle 兜错了行**，别再动这个分支的方向。
+
+#### 二、F2 `NozzleOrientationGenerator.DrawAngleFan()` —— 删旧 VNOTE 写在 NEW 之后
+
+改前的顺序是：`NEW VNOTE`（CE 变成新锚点）→ 一串属性命令 → 才去「删旧锚点」：
+
+```
+!oldNote = !noteName.dbref()
+handle any  ...
+if(!oldOk)then
+    $!oldNote        ← 只是把变量打印出来，**不切换 CE**
+    DELETE VNOTE     ← 删掉的是「刚新建的那条」
+    !!ce = !view
+endif
+name $!noteName      ← 此时 CE 是 view → 把**视图本身**改名成 <视图名>-anglenote
+```
+
+后果（重复点「生成」时）：新锚点被自己删掉、旧锚点还在、视图名每点一次追加一截 `-anglenote`，
+`(41,12) Name ... already used` 并没有真正解决。
+
+改后顺序：**先定位旧锚点 → `!!ce = !oldNote` 切过去 → `DELETE VNOTE` → `!!ce = !view` → `NEW VNOTE`**；
+`!noteName` 的赋值随之上移到 NEW 之前；`.dbref()` 失败（元素不存在）由 `!oldNote.unset()` 判定，跳过删除。
+
+#### 三、F3 `LayoutToolMain.pmlfrm` 的 `MethodCopyView()` —— 兜底是空转
+
+改前：10 条赋值 + 3 个 `do` 循环平铺着，`handle` 却挂在 `!copyBad = false` 后面 →
+老 XML 载入的视图成员是 unset 时（`!src.drawlist` 没设 → `do ... indices` 报类型错）仍是未捕获异常，Copy 按钮失灵。
+
+改后：整块搬进**新增方法** `.BuildViewCopy(!src is any,!newName is string) is any`（成员名、拷贝顺序一字未改），
+调用方 `!copy = !this.BuildViewCopy(!src,!newName)` 后紧跟 `handle any`；`!copyBad` 的语义未变。
+
+#### 四、自检
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_plugin.ps1` | 0（15 条均为既有基线：LF 换行 + `define/endobject` 计数） |
+| `check_pml_structure.ps1` | 0（17 文件，结构 OK） |
+| `check_pml_handle.ps1` | 93 个 handle 块，MISPLACED **0** |
+| handle / endhandle | 1/1 · 10/10 · 33/33（三文件） |
+| define method / endmethod | 6/6 · 16/16 · 55/55（三文件） |
+| 编码 | 三文件 UTF-8 BOM + LF（与改前一致） |
+
+| 文件 | 行数 | 字节 | SHA256 前 16 位 |
+|------|------|------|------------------|
+| `object\LimitDbelementGet.pmlobj` | 179 | 7686 | `9e0f48bdd3c82eb7` |
+| `object\NozzleOrientationGenerator.pmlobj` | 882 | 35838 | `6593525c84761844` |
+| `form\LayoutToolMain.pmlfrm` | 1889 | 85613 | `78b2f42d83206640` |
+
+改动前副本：`backup\*before23165_20261119_103656.bak`；全量快照另存 `%TEMP%\snapshot_LayoutTool_23.165_20261119_103656\`。
+
+#### 五、重载后请这样验（PDMS 本次未运行，本节未实测）
+
+1. `$M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\reload_layouttool.mac"`
+2. **方位图**：选立式（或卧式）→ Generate **连点两次**。预期：第二次不再报 `(41,12)`；
+   用 `q att` 看视图名**不应**变成 `xxx-anglenote`；图上锚点只有一条。
+3. **RemoveList**：切图范围里放一个 REME 排除项 → 该元素不应再出现在标注里。
+4. **Copy**：载入一个老 XML 配置 → 选中某行点 Copy。预期：正常复制；若该行确有 unset 成员，
+   弹 `Copy failed - some settings of the selected view are empty.` 而**不是**未捕获报错。
+
+#### 六、回退
+
+```
+copy /Y "E:\AVEVA\Addin\PMLLIB\LayoutTool\backup\LimitDbelementGet.pmlobj.before23165_20261119_103656.bak" "E:\AVEVA\Addin\PMLLIB\LayoutTool\object\LimitDbelementGet.pmlobj"
+copy /Y "E:\AVEVA\Addin\PMLLIB\LayoutTool\backup\NozzleOrientationGenerator.pmlobj.before23165_20261119_103656.bak" "E:\AVEVA\Addin\PMLLIB\LayoutTool\object\NozzleOrientationGenerator.pmlobj"
+copy /Y "E:\AVEVA\Addin\PMLLIB\LayoutTool\backup\LayoutToolMain.pmlfrm.before23165_20261119_103656.bak" "E:\AVEVA\Addin\PMLLIB\LayoutTool\form\LayoutToolMain.pmlfrm"
+```
+
+#### 七、附带发现（未改，留档）
+
+- 11-13 的 `f3f8e3d`（管件障碍改包围箱、ADDE 逐条 WITHIN 剪枝、XML 配置一行一记录、方位图单设备）
+  一批改动**没有写日志**；本节只补 23.165，23.164 与本节的真实差异看 git diff。
+- `LabelGenerator` 两处 `namn → flnn`（169-173 / 588-592）是「先预置默认值、再兜首选」的写法，本身成立；
+  但 `namn` 那条赋值没兜 —— 若某类型没有 `namn` 会直接抛。属健壮性小口子，本次未动。
+- `LimitDbelementGet` 的 REME 现在**按 DrawList 条目顺序**流式扣除，改前是「先全展开、再统一扣」。
+  若某张图的 REME 排在它的 ADDE **之前**，排除会失效。现场遇到再议。
+
+### 23.166 修 23.165 在方位图上的回归：锚点 VNOTE 的父级被改错（(41,8)）
+
+实测反馈（用户，立式管口方位图）：
+
+```
+(41,8)    Cannot create a VNOT at this level.
+ In line 519 of PML function nozzleorientationgenerator.DRAWANGLEFAN
+    NEW VNOTE
+```
+
+#### 一、根因
+
+23.165 把删旧锚点搬到 `NEW VNOTE` 之前时，顺手加了一句 `!!ce = !view`，理由是「保证挂在正确父级」。实测证明这是错的：
+
+- `Generate()` 第 301-303 行调 `LabelGenerator.LayerGenerate(!layerName)`；
+- `LayerGenerate` 第一句是 `NEW LAYER $!name` —— **新建图层会把 CE 停在这个 LAYE 上**；
+- 之后 `DrawNozzleLabels` 逐管口用 `$!back` 还原，CE 仍是 LAYE。
+
+所以这个锚点 VNOTE 的父级是**标签层 LAYE**，不是 VIEW；把 CE 摆到 VIEW 就报 `(41,8)`。
+（`Generate()` 第 292 行的 `!!ce = !view` 是给 `NEW LAYE` / `NEW GLABEL` 用的，与锚点这句无关。）
+
+#### 二、改法
+
+不再假设父级，只做「记住 → 切到旧锚点删 → 还原」：
+
+```
+!back = !!ce
+...
+if(!oldOk)then
+    !!ce = !oldNote
+    DELETE VNOTE
+    $!back
+endif
+NEW VNOTE
+```
+
+`$!back` 是本文件既有的「还原当前元素」写法（391/464、625/672、752/801 都在用）——
+**裸 `$!<dbref>` 在命令流里是会导航的**。23.165 里我写「`$!oldNote` 只是把变量打印出来、并不切换 CE」是错的，此处一并更正。
+
+另加一道保护：只有 `!oldNote.type eq 'VNOT'` 时才删，避免老版本把视图改名后 `!noteName.dbref()` 指到 VIEW 时误删。
+
+#### 三、自检
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_structure.ps1` / `check_pml_handle.ps1` | 0 / MISPLACED 0（93 个 handle 块） |
+| `handle` / `endhandle`、`define method` / `endmethod` | 10/10、16/16 |
+| 全文件 `NEW VNOTE` | 1 处（改的过程中一度重复成 2 处，已删） |
+| 全文件 `!!ce = !view` | 1 处（`Generate()` 第 292 行原代码） |
+
+| 文件 | 行数 | 字节 | SHA256 前 16 位 |
+|------|------|------|------------------|
+| `object\NozzleOrientationGenerator.pmlobj` | 890 | 36051 | `ab57327b89c089b1` |
+
+改动前原件：`backup\NozzleOrientationGenerator.pmlobj.before23165_20261119_103656.bak`（23.165 之前那一版）
+
+#### 四、验证要点（仍未实测，PDMS 侧待用户确认）
+
+立式/卧式 **连点两次** Generate：
+
+1. 不应再出现 `(41,8) Cannot create a VNOT at this level`；
+2. 第二次也不应出现 `(41,12) Name ... already used`；
+3. `q att` 看**视图名**不应变成 `<视图名>-equinozznote` 或 `<视图名>-anglenote`
+   （若发现视图名被改成图层名，请立刻回报 —— 那说明 `LayerGenerate` 的 `handle(41,12)` 分支
+   `$!name → delete LAYER → $!back → name $!name` 在重名时改的是**视图**的名字，是另一个独立隐患）。
+
+### 23.167 新增 Layout = Detail：2×2 四视图（N / E / D / ISO3），无标注
+
+#### 一、需求
+
+Layout 下拉在 `NozzleLayout(Horizontal)` 之后新增一项 `Detail`：一张图出 **2×2 四个方向视图**，
+从左往右、从上往下依次 **N → E → D → ISO3**；**不出任何标注/表格**；
+`Near` 计算比例时按「四个视图各占四分之一图幅」来卡。
+
+#### 二、改动（全在 `form\LayoutToolMain.pmlfrm`）
+
+| # | 位置 | 改动 |
+|---|---|---|
+| 1 | 选项列表 `!layoutKindString` | 末尾追加 `/Detail`；两处说明注释同步 |
+| 2 | `MethodNearViewSize()` | 新增 Detail 分支：半幅各留 8mm 间隙，四个投影（N/E/D/ISO3）**同时**放得下才取该比例 |
+| 3 | `MethodReSize()` | 新增 Detail 分支：视图尺寸 = 四分之一图幅（半幅 − 8mm） |
+| 4 | `MethodGenerateView()` | 新增 Detail 分支：一张 SHEE + 四个 VIEW（V1..V4），共用模型中心与比例；建完 `sheetupdate()` 直接 return，跳过全部标注/表格 |
+
+#### 三、关键取值
+
+- 方向传 **Rtext**（`.selection()` 返回的就是 Rtext，与既有单视图用法一致）：`N` / `E` / `D`，
+  ISO3 = `E 45 N 35.26 D`（即表单 `directionRtextArray` 的 ISO3 项）。
+- 视图位置（图纸坐标 mm）：左上 `(W/4, 3H/4)`、右上 `(3W/4, 3H/4)`、左下 `(W/4, H/4)`、右下 `(3W/4, H/4)`；
+  四个视图尺寸都取 `(W/2−8, H/2−8)`，两张图之间自然留 8mm 缝。
+- 为什么不走 `SheetGenerator.Generate('SHEE')`：该方法固定只建一个 `/S/V`。
+  Detail 改为直接调 `GenerateSheet` 一次 + `GenerateView` / `GenerateVsection` / `GenerateLaye` 各四次。
+- Near 的四个投影与单视图分支同一套公式：
+  N = `(E-W, U-D)`、E = `(N-S, U-D)`、D = `(E-W, N-S)`、ISO = `(0.866*(x+y), 0.5*(x+y)+z)`。
+  取四者 x、y 的**最大值**分别与格子的宽高比较（不用 `and` 组合条件，见 23.143 教训）。
+
+#### 四、自检
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_structure.ps1` / `check_pml_handle.ps1` | 0 / MISPLACED 0（93 个 handle 块） |
+| `do` / `enddo`、`define method` / `endmethod` | 28/28、55/55 |
+| 编码 | UTF-8 BOM + LF |
+
+| 文件 | 行数 | 字节 | SHA256 前 16 位 |
+|------|------|------|------------------|
+| `form\LayoutToolMain.pmlfrm` | 1993 | 89620 | `6e7cdf63b2db916c` |
+
+#### 五、使用与验证
+
+1. `$M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\reload_layouttool.mac"`
+2. Layout 选 `Detail` → 点 **Near**（视图尺寸框应显示 `W/2−8 × H/2−8`）→ 点 Generate。
+3. 预期：一张 SHEE 下四个视图，左上 N、右上 E、左下 D、右下 ISO3；无标注、无表格。
+4. 若某张图超出自己的格子，说明该方向的投影公式与真实出图不符（ISO 用的是
+   `0.866*(x+y)` / `0.5*(x+y)+z`，与单视图分支完全一致），报上来再按实际占比调系数。
+
+### 23.168 Detail 的 Near 改成「逐视图各算一次，再取统一比例」
+
+#### 一、需求（用户）
+
+点 Near 时应当**每个视图都分别计算**，再取一个统一值给四张图用。
+
+#### 二、改法
+
+`MethodNearViewSize()` 的 Detail 分支重写：不再用「四个投影的 x/y 各自取最大」一次卡住，而是
+**四个视图各记一个命中比例**：
+
+- `!nN` / `!nE` / `!nD` / `!nI`：该视图放得进自己格子的**最小比例**，`0` 表示比例表里没有能放下的；
+- 循环里四个 `if(!nX eq 0)` 各自判定（只能命中一次），投影公式仍是
+  N=(E-W, U-D)、E=(N-S, U-D)、D=(E-W, N-S)、ISO3=(0.866*(x+y), 0.5*(x+y)+z)；
+- 循环结束取四者**最保守**的那个（数值最大 = 图最小）作为统一比例 —— 这是"四张都放得下"的唯一取法：
+  若取数值最小的，要求最严的那张（通常是 ISO3）就会溢出自己的格子；
+- 任一视图连比例表最大档（1:600）都放不下 → 退回该档，并把尺寸照常写进输入框（不再是"什么都不设"）。
+
+格子仍是「半幅 − 8mm」，视图尺寸框仍写单格大小 `W/2−8 × H/2−8`。
+
+#### 三、自检
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_structure.ps1` / `check_pml_handle.ps1` | 0 / MISPLACED 0（93 个块） |
+| `do`/`enddo`、`handle`/`endhandle`、`define method`/`endmethod` | 28/28、33/33、55/55 |
+| 编码 | UTF-8 BOM + LF |
+
+| 文件 | 行数 | 字节 | SHA256 前 16 位 |
+|------|------|------|------------------|
+| `form\LayoutToolMain.pmlfrm` | 2027 | 90701 | `99c2082c0abb29ae` |
+
+#### 四、验证
+
+Layout = Detail → Near：比例应等于「四张里要求最严的那张」的档位；视图尺寸框 `W/2−8 × H/2−8`。
+若某张图仍溢出，说明该方向的投影系数与实际出图不符（先把四张的图面实测宽高报上来）。
+
+### 23.169 修 23.168 的语义反转：Near 在 Detail 下总是退到 1:600
+
+#### 一、现场（用户反馈）
+
+Layout = Detail 时点 Near，比例直接跳到 **1:600**（比例表最大档），明显不合理。
+
+#### 二、根因（PML 的 `!` 前缀陷阱，第三次踩）
+
+23.168 的兜底写成了：
+
+```
+!allFit = true
+if(!nN eq 0)then  !allFit = false  endif
+...
+if(!allFit)then
+    !need = !scaleListArray[!scaleListArray.size()].real()   $* 1:600
+endif
+```
+
+`if(!allFit)` 里的 `!` 是**变量前缀**，整句含义是 `allFit 为真`，而 `allFit 为真` 恰好表示
+「四张都放得下」——于是**四张都放得下时反而跳进兜底设成 600**。正确写法是 `if(!allFit.not())then`。
+
+同一份文件的 §0 铁律 7 就写着这条（23.106、23.157 各踩过一次），这次在"取反的兜底条件"上又犯了。
+**教训（已加入事故表）：只要 `if(!x)` 出现在"兜底/失败"分支，先把它翻译成中文读一遍**
+（"如果 x 为真"），确认不是想写"如果 x 为假"。
+
+#### 三、在线实测（PDMS 桥，`/HVAC_DRAWINGS`）
+
+| 输入（六限值） | 图幅 | 四张各自判定 nN/nE/nD/nI | 修复前 | 修复后 |
+|---|---|---|---|---|
+| E 2320/3380、N 5653/12758、U 1835/3105 | A0 1189×841 | 5 / 15 / 20 / 15 | **600** | **20** |
+| 同上 | A1 841×594 | — | — | **25** |
+
+A1 比 A0 大一档（格子小了），方向自洽。
+
+#### 四、同时验证了 Detail 的建图（不是我猜的，是跑出来的）
+
+在同一会话里生成四张测试图（`AGENTDTL01..04`，都在 `/HVAC_DRAWINGS`），逐个查回：
+
+- 每张 SHEE 下**正好 4 个 VIEW**：`V1..V4`
+- `DIR` 依次为 `N` / `E` / `D` / `E 45 N 35.26 D`（ISO3）——**顺序与方向都对**
+- `SIZE` = `586.5 × 412.5`（A0 四分之一再留 8mm），`XYPS` = `297.25/630.75`、`891.75/630.75`、
+  `297.25/210.25`、`891.75/210.25` —— 四角布局，纸面矩形之间留 8mm 缝
+
+#### 五、遗留待确认（不影响 Near 结论）
+
+Draft 对每张 Detail 图都会打印
+`Warning: VIEW .../V2 overlaps VIEW .../V1`（V3、V4 同理）。按上面的 SIZE/XYPS 算，四个纸面矩形
+**并不相交**，且换成 A1 同样只报这三条 —— 更像是"四张视图共享同一个模型体积"导致的提示，而非纸面压图。
+需要在 PDMS 里目视 `/AGENTDTL04/S` 确认：若四张真的压在一起，说明该版本 `SIZE` 语义是"半尺寸"
+（矩形 = 2×SIZE），把 `!dQW/!dQH` 改成 `W/4−4` 即可。
+
+#### 六、自检
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_structure.ps1` / `check_pml_handle.ps1` | 0 / MISPLACED 0 |
+| 临时诊断 | 已删除（`$p` 回到 28 处） |
+| 在线回归 | A0 → 1:20；A1 → 1:25 |
+
+| 文件 | 行数 | 字节 | SHA256 前 16 位 |
+|------|------|------|------------------|
+| `form\LayoutToolMain.pmlfrm` | 2027 | 90707 | `7d490f1273d6654b` |
+
+### 23.170 全插件 21 个源文件加「官方风格中文文件头」
+
+> **本节的散文式文件头已被 23.171 换成 AVEVA 官方格式**（源稿见 `backup\header_v1_20261208_0852\`）。以下保留作过程记录。
+
+#### 一、需求
+
+用户要求：像 AVEVA 官方 PMLLIB 源码那样，把每个插件文件的相关信息写在最前面，列出有哪些方法、每个方法干什么、传入和返回什么值，用中文注释。
+
+#### 二、做法
+
+- 范围：`object\*.pmlobj` 16 个、`form\LayoutToolMain.pmlfrm` 1 个、`mac\*.mac` 4 个，共 21 个文件。
+- 每个文件最前面加一段纯 `--` 注释（PML 全行注释），统一结构：
+  `文件 / 类型 / 模块 / 中文名称 / 作用概述` → `成员变量（含写入方 / 读取方）` →
+  `方法清单`（每条：签名原样 → 作用 → 入参（逐个参数：名、类型、含义、取值约定）→
+  返回（类型与结构；无返回值写「无（过程）」并写明副作用落点））→ `调用关系` → `注意事项`。
+- 方法条目共 **222 条**：对象方法 167 条 + 表单方法 55 条；与各文件 `define method` 条数逐一核对相等
+  （含表单构造函数 `.LayoutToolMain()`；`CostElement` / `ViewAnnotation` / `ViewConfig` 为纯数据对象，
+  头里按成员逐条写，无方法条目）。
+- 头块插在原有注释**之前**，原文件正文逐字节保留（脚本校验 `新文件.EndsWith(原文)`，21/21 通过）。
+- 行尾沿用各文件原风格（14 个 LF、7 个 CRLF），新增注释行与之一致；21 个文件全部 UTF-8 带 BOM
+  （其中 `LabelPlacement.mac` / `reload_layouttool.mac` / `updatedesign.mac` 原先无 BOM，因加了中文按铁律补上）。
+- 备份与物料：`backup\header_20261208_0830\`（21 个改前原文件）、`backup\headers_20261208\`
+  （17 份 `.hdr.txt` + `_SPEC.md` + `_apply.ps1`，可原样重放）。
+
+#### 三、自检
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_structure.ps1` | `FINDINGS: 0 (structure OK)`，扫 34 个文件 |
+| `check_pml_handle.ps1` | 17 文件 / 93 个 handle / `MISPLACED: 0` |
+| `ensure_utf8bom.ps1` | 目标 21 文件均 `utf-8 with bom` |
+| 原文完整性 | 21/21 `EndsWith(原文)` = True |
+| `define method` 条数 | 加头前后完全相同 |
+| `check_pml_plugin.ps1` | 仅剩 11 条 `mixed line endings`（见下） |
+
+说明：`check_pml_plugin.ps1` 只按 `CRLF` 切行，对 LF 文件把整篇当成一行，所以对 LF 文件必然报
+`mixed line endings`，并连带把 `define object` / `endobject` 数成 `1 : 0`。这两类误报在加头**之前就存在**
+（拿备份原文件跑同一脚本得 15 条）。本次沿用原行尾风格，未新增；加头后那 4 条 `define/endobject unbalanced`
+消失，只是因为这些文件的首行不再是 `define object`，属误报被掩盖，**不代表结构问题被修复**。
+
+#### 四、顺带发现（只写进头注释，代码未改，待确认）
+
+| 位置 | 现象 |
+|---|---|
+| `mac\fixdxf.mac` | `!ok = true`（请求文件写成功）走 `else` 打印 `FAILED`；`!ok = false` 走 syscom 打印 `processed` —— 提示语与分支相反，实际成败看 `mac\dxf_fix.log` |
+| `SheetGenerator.Generate('SHEE')` | 代码在 `!message eq 'SHEE'` 时**不建 SHEET**，而表单唯一调用就是 `'SHEE'`；疑似应为 `ne` |
+| `XmlGenerator.GenerateXmlFile` | 拼出 `!viewDrawList` / `!viewRemoveList` 后未使用，实际靠文末 `<ViewDL>` / `<ViewRL>` 记录写出 |
+| `TextWriter` | 成员 `.kind` 声明后无任何读写（预留） |
+| `LimitsNoteGenerator` | 文件头旧注释写北向标「距右侧 60mm」，代码默认 `insetRight = 130`（头注释按代码写） |
+
+### 23.171 文件头改成 AVEVA 官方格式（按 Lorne 给的样例）
+
+> **注意：23.171 里的「入参/返回」行、`Members defined:` 表、`生命周期回调` 段已被 23.172 删除**（Lorne 要求与官方版式逐字一致）。
+
+#### 一、需求
+
+23.170 加的是我自拟的散文式头（文件信息 + 成员 + 逐个方法的"作用/入参/返回"长块），
+Lorne 指出要的是**官方 PMLLIB 源码那种格式**，并贴了 `cblmodtmpl.pmlfrm` 的头做样例：
+`File / Type / Group / Keyword / Module / Replaces / Author / Created / Description`，
+后面接 `Methods defined:` 三列表（`Method call` / `Return` / `Description`，
+签名只写类型如 `copy(BOOLEAN)`）。
+
+#### 二、做法
+
+- 21 个源文件（16 pmlobj + 1 pmlfrm + 4 mac）统一换成官方格式：
+  - 顶部 72 个 `-` 的分隔线（官方同款，无 `--` 前缀，本插件表单原来也是这么写的）；
+  - 字段块：`File / Type / Group / Keyword / Module / Replaces / Author / Created`，
+    值列对齐到第 21 列；`Description:` 换行写中文说明（取自 23.170 的"作用概述"）；
+  - `Methods defined:` 表：`Method call` 用官方 `名字(类型,类型)` 写法（不带参数名、不带 `is`），
+    `Return` 用 `-` 或 `DBREF/STRING/REAL/BOOLEAN/ARRAY/POSITION/VOLUME`，`Description` 中文；
+    方法有参数或有非平凡返回值时，行下再补 `入参：` / `返回：` 两行（缩进 10 列）写清取值与结构；
+  - `Members defined:` 表：`Member name / Data Type / Description`，成员含义（含谁写谁读）写在第三列；
+  - 表单额外保留 `生命周期回调` 段（构造函数 / initcall / Close 行为）。
+- 数据源：**没有重新问模型**，直接复用 23.170 已核对过的 `backup\headers_20261208\*.hdr.txt`
+  （每个方法的作用/入参/返回都在里面），用脚本 `_mk_official.ps1` 解析 + 排版，
+  签名另从源文件 `define method` 行取（类型转大写），两边按方法名对齐后合并。
+- 只加注释：每份原文逐字节保留（`新文件.去掉头 == 原文`，21/21 通过）；行尾沿用各文件原风格
+  （14 个 LF / 7 个 CRLF）；21 个文件全部 UTF-8 带 BOM。
+- 备份：`backup\header_20261208_0830\`（最初原文件）、`backup\header_v1_20261208_0852\`（23.170 散文头版）、
+  `backup\headers_v2\`（本次预览产物）、`backup\headers_20261208\`（.hdr.txt + 两个脚本）。
+
+#### 三、自检
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_structure.ps1` | `FINDINGS: 0 (structure OK)`（51 文件） |
+| `check_pml_handle.ps1` | 17 文件 / 93 handle / `MISPLACED: 0` |
+| 头块是否全是注释 | 21/21：每行要么 `--` 开头，要么正好 72 个 `-` |
+| 原文完整性 | 21/21 `去掉头 == 原文` |
+| 编码 / 行尾 | 21/21 UTF-8 BOM；LF/CRLF 与改前一致、无混行 |
+| 方法数 | 表里条目 = 源 `define method` 数（对象 167 + 表单 55 = 222） |
+
+踩到的自造坑：`-replace` 去行尾空格时把 CRLF 的 `\r` 一起吃掉了，导致 3 个 mac 变成混行；
+已按原风格整篇还原成 CRLF。另：`check_pml_plugin.ps1` 的 `mixed line endings` 仍是老误报（只按 CRLF 切行）。
+
+#### 四、说明
+
+- 官方没有"注意事项/调用关系"段，这两块（23.170 写过）在最终版里**不再保留在文件头**，
+  原稿在 `backup\header_v1_20261208_0852\` 与 `.hdr.txt` 里可查；代码里原有的注释一条没动。
+- `Author` 统一写 `LayoutTool contributors`；`Created` 用 git 首次提交日期 `2026-10-31`
+  （仓库是一次性导入的，不代表真实编写日期）。
+
+### 23.172 文件头去掉自加的「入参 / 返回」和成员表，严格照官方版式
+
+#### 一、现场（Lorne 的原话）
+
+「为什么要写入参返回，这样格式完全不一样了…我要格式一样。」贴的官方样例里，
+`Methods defined:` 只有三列：`Method call` / `Return` / `Description`，一行一个方法，
+没有再往下挂"入参/返回"两行。
+
+#### 二、删掉的东西
+
+| 23.171 里自加的 | 处理 |
+|---|---|
+| 每个方法行下的 `入参：` / `返回：` 两行 | **全删**（222 处） |
+| `Members defined:` 三列表 | **全删**；3 个纯数据对象（CostElement / ViewAnnotation / ViewConfig）改成在 `Description:` 里用一句中文列成员 |
+| 表单的 `生命周期回调：` 段 | **全删**，关键信息并入 Description |
+
+#### 三、现在的版式（与官方逐项对齐）
+
+```
+------------------------------------------------------------------------
+--
+-- File:            名字
+--   Type:          Object Definition / Form Definition / Macro
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 中文说明（可多行）
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  Generate(STRING)                 STRING               主入口……（中文，一行一个方法）
+--
+------------------------------------------------------------------------
+```
+
+- 列位置实测与官方 `cblmodtmpl.pmlfrm` 完全一致：表头 `Return`@37、`Description`@57；
+  数据行返回列@37、描述列@57。
+- 长签名（`GenerateView(...)` 10 个参数等）不再折成两行，仍是一行，返回列自然右移。
+
+#### 四、自检
+
+| 项目 | 结果 |
+|---|---|
+| 头块是否只含官方结构 | 21/21：无非注释行、无"入参/返回/成员表/生命周期/注意事项"字样 |
+| 原文完整性 | 21/21 `去掉头 == 原文` |
+| 方法行数 | 与 `define method` 相等（对象 167 + 表单 55 = 222） |
+| 编码 / 行尾 | 21/21 UTF-8 BOM；LF/CRLF 与原始一致，无混行 |
+| `check_pml_structure` / `check_pml_handle` | 0 findings / MISPLACED 0 |
+
+顺带修掉两处指向已删小节的描述（DrawingGenerator 的"见末尾「调用关系」"、
+SheetGenerator 的"见注意事项第 3 条"），改成把事实直接写进说明。
+
+备份：`backup\header_v2_20261208_1100\`（23.171 那版）、`backup\header_v1_20261208_0852\`、
+`backup\header_20261208_0830\`（最初原文件）。
+
+### 23.173 卧式管口方位图画完后自动跑 LabelPlacement.mac（MINTELL 自动排布）
+
+#### 一、需求（Lorne 原话）
+
+「我需要在 horizontal 设备管口方位图完成之后，在对应的以这个结尾 `-equinozznote` 的 laye，
+执行 `$M` 这个宏，让管口标注自动排布。」
+
+#### 二、改动（只动 `object\NozzleOrientationGenerator.pmlobj`）
+
+1. `Generate()` 里 `LayerGenerate()` 之后加一行 `!layer = !!ce` —— `NEW LAYER` 之后 CE 就是这个 LAYE，
+   趁后面画 GLABEL 还没改 CE 先把它记下来。
+2. `Generate()` 结尾（`return 'OK'` 之前）加：
+   ```
+   if(!wantOrie eq 'HORIZONTAL')then
+       !this.PlaceNozzleLabels(!layer)
+   endif
+   ```
+   只在 `Layout = NozzleLayout(Horizontal)` 时执行；立式与 NozzleNote 按钮（`wantOrie` 未设置）不碰，行为不变。
+3. 新增方法 `.PlaceNozzleLabels(DBREF) is BOOLEAN`：
+   - 校验 `!layer` 是 LAYE（不是就返回 false）；
+   - 按 `DrawingExporter.FixDxf` 同一套办法定位宏：`var !mls EVAR PMLLIB` → 取分号前第一段 →
+     `!root & 'LayoutTool\mac\LabelPlacement.mac'`（不写死 `E:\`）；
+   - `!!ce = !layer` 后 `$m "$!<mac>"`，紧跟 `handle any !ok = false endhandle`；
+   - 跑完把 `!!ce` 切回 `!this.view`，不给调用方留 CE 副作用；
+   - 返回 TRUE/FALSE（宏报错只影响返回值，不影响已经画好的图）。
+
+跑的是 Lorne 自己维护的那份宏，宏以后改了插件不用跟着改。
+
+#### 三、顺带修的一处隐患
+
+四份 `.mac` 的官方格式文件头里，72 个 `-` 的分隔线原本**没有 `--` 前缀**（pmlobj/pmlfrm 里官方就这么写，
+编译器认；但 `.mac` 是命令行逐行执行的，不该赌它认）。已改成 `-- ` + 72 个 `-`，宏里每一行都是合法注释。
+`LabelPlacement.mac` 正好要被 `$m` 调用，这条必须先修。
+
+#### 四、验证
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_structure.ps1` | `FINDINGS: 0 (structure OK)`（68 文件） |
+| `check_pml_handle.ps1` | 17 文件 / 94 handle / `MISPLACED: 0`（新增的 handle 紧贴 `$m` 之后） |
+| 文件头方法表 | 17 行 = 源 `define method` 17 个（新增 `PlaceNozzleLabels(DBREF)` 已登记） |
+| 编码 | UTF-8 BOM；LF，与改前一致 |
+
+**未在 PDMS 里实测**（本机没起 PDMS）：验收要点是 Layout 选 `NozzleLayout(Horizontal)` 出一张图，
+看命令行有没有报错、管口名标注是否被 MINTELL 挪到不压字的位置；立式图与 NozzleNote 按钮应完全不变。
+
+### 23.174 (2,779) PLACENOZZLELABELS not found —— 改成 runMacro 调用 + 需要 rehash 后重载
+
+#### 一、现场
+
+Lorne 出卧式管口方位图时报：
+`(2,779) Method <NOZZLEORIENTATIONGENERATOR>.PLACENOZZLELABELS(<DBREF>) not found`，
+调用点在 `Generate()` 新增的那句 `!this.PlaceNozzleLabels(!layer)`。
+
+#### 二、查证（本机能做的都做了）
+
+| 检查 | 结果 |
+|---|---|
+| 文件里方法是否存在 | 在（第 955 行 `define method .PlaceNozzleLabels(!layer is dbref) is boolean`） |
+| 是否还有别的旧副本被 PML 加载 | 全盘只有安装目录 + 镜像两份，内容一致，都含新方法 |
+| 末尾换行 | 原文件以 `endmethod\n` 结尾，我追加时把结尾换行吃掉了 → 已补回（CostElement/DrawingGenerator 本来就没有，属历史状态） |
+| 方法名长度 / 保留字 | 官方最长方法名 61 字符；`!layer` 作形参在 `dimensionmitre.pmlobj:83` 有先例 |
+| 语法扫描工具 | `Transc.exe` 是编码转换器、`pmlscan.exe` 是建索引的，都不是语法检查器，本机没有 PML 编译器 |
+
+结论：**文件本身没错**，`(2,779)` 的语义就是"内存里的类没有这个方法"——类没有被重新编译注册到这个方法。
+
+#### 三、改动（降低对编译/解析的依赖）
+
+- 宏调用从 `$m "$!<mac>"`（命令行形式）改成 **`!!runMacro(!macFile, '')`**（函数调用），
+  参数用交付代码同款写法（`deletece.pmlfnc:53` / `monadmloaddflts.pmlfnc:44`）。
+- 路径分隔符改成正斜杠：`'LayoutTool/mac/LabelPlacement.mac'`（PDMS 认 `/`，避开字符串里 `\m` 的歧义）。
+- 补回文件结尾换行。
+
+#### 四、验证方式（需 Lorne 在 PDMS 里做）
+
+```
+pml rehash all
+pml reload object nozzleorientationgenerator
+```
+
+再出一张卧式管口方位图。若仍报同一句，说明类仍未重编译，请把这两条命令的回显发回来
+（PML 会在 reload 时打印编译错误的行号，那就是真正的线索）。
+
+### 23.175 管口标注自动排布：挪到最后一步 + 修路径拼接 + 加 $p 诊断
+
+#### 一、现场
+
+23.174 之后不再报 (2,779)，但"明显没生效"——没有报错、标注也没被 MINTELL 排布。
+
+#### 二、两个根因（都在我这边）
+
+1. **调用顺序不对**（Lorne 指出的）：23.173 把调用放在 `Generate()` 内部，那时管口方位表还没建（`MethodGenerateTableFor` 在表单里、`Generate()` 之后才跑），
+   排布被后面的建表打断。→ 移到表单 `MethodNozzleOrieFor` 的**最后一步**（建表之后）。
+2. **宏路径拼错**：`!root & 'LayoutTool/mac/...'`，而 PMLLIB 的值末尾**没有分隔符**，
+   拼出来是 `E:\AVEVA\Addin\PMLLIBLayoutTool/mac/...` —— 这个文件不存在；
+   `runMacro` 抛的错又被 `handle any` 吞掉，于是"静默失败"。
+   （同一行写法的 `DrawingExporter.FixDxf` 也有这个毛病，它靠后面的 syscom 兜底才看起来能用——这次没动它，另记。）
+
+#### 三、改法
+
+- 方法签名改为 `.PlaceNozzleLabels(!viewRef is dbref)`：不再依赖 Generate 里捕获的 db​ref，
+  自己按 `视图名 + '-equinozznote'` 在视图 members 里找 LAYE。
+- 宏定位两级：先 `!!pml.getPathName('LabelPlacement.mac')`（按文件名在 PMLLIB 里查，不拼路径）；
+  查不到才用 EVAR 首根 + **显式 `/`** 拼 `LayoutTool/mac/LabelPlacement.mac`。
+- 加了 3 条 `$p` 诊断（只在出错/关键点打，符合 23.159 的"诊断只在兜底分支"）：
+  `macro =` + 路径、`LAYE not found -` + 图层名、`macro ran OK.` / `macro FAILED`。
+- `Generate()` 里删掉 `!layer = !!ce` 和原来的调用。
+
+#### 四、要 Lorne 做
+
+```
+pml rehash all
+pml reload object nozzleorientationgenerator
+pml reload form !!LayoutToolMain
+```
+（表单要关掉重开）。再出一张卧式图，把命令行里 `Nozzle label placement:` 开头的几行发回来——
+那几行会直接告诉我们宏路径对不对、图层找到没有、宏跑没跑通。
+
+校验：`check_pml_structure` 0 findings / `check_pml_handle` 94 块 MISPLACED 0 / 头表 17 行=17 方法、表单 55 行=55 方法。
+
+### 23.176 一行 $p 都没打 → 表单没重载，调用根本不存在
+
+#### 一、事实核对（Lorne 问"插件路径对不对"）
+
+`E:\AVEVA\Plant\PDMS12.1.SP4\evars.bat` 第 203 行：
+
+```
+set PMLLIB=E:\AVEVA\Addin\PMLLIB\;%PMLLIB%
+```
+
+PMLLIB 第一段就是 `E:\AVEVA\Addin\PMLLIB\`（**末尾带反斜杠**），插件在它下面的 `LayoutTool\`。
+所以：① 改的目录没错；② 23.175 里我"补一个 /" 的修法反而拼出 `...PMLLIB\/LayoutTool`，已改回
+`!root & 'LayoutTool/mac/LabelPlacement.mac'`（与 `DrawingExporter.FixDxf` 的既有写法一致，那个一直是能跑的）。
+
+#### 二、根因
+
+23.175 把调用从 `Generate()` 挪进了表单 `MethodNozzleOrieFor`。对象 reload 一直有效，但**表单 reload 要关窗重开**，
+那一步没生效 → 内存里的表单还是旧版 → 那句调用根本不存在 → 一行 `$p` 都不会打。
+"完全没输出"就是最直接的证据：方法压根没被调用。
+
+#### 三、改法
+
+- 调用改回 `Generate()` 末尾（只依赖 `pml reload object`，这条已验证可靠）。
+- 保留 3 条 `$p`：`Nozzle Generate: horizontal done, calling label placement.` / 宏路径 / `macro ran OK|FAILED`。
+- 非卧式打 `Nozzle Generate: not horizontal, no auto placement.`，用来区分"没走这个分支"和"走了但没打"。
+
+#### 四、验证
+
+```
+pml rehash all
+pml reload object nozzleorientationgenerator
+```
+（表单不用动）再出卧式图。命令行应出现 `Nozzle Generate: horizontal done, ...` 与后面的宏路径。
+若连这行都没有，说明对象也没重载——把 `pml reload object` 的回显发来。
+
+### 23.177 按 Lorne 的原话重做：跳到 LAYE → $M 绝对路径的宏（一行逻辑，不再有独立方法）
+
+#### 一、要求
+
+「我连 mac 都做好了，你只需要在图纸生成的最后一步，加一行，跳转到 laye，加载宏就可以。」
+宏路径由 Lorne 指定：`E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\LabelPlacement.mac`。
+
+#### 二、这次的做法
+
+删掉 23.173~23.176 里那一堆：不再有 `.PlaceNozzleLabels` 方法（也就没有"方法没注册"的可能）、
+不再用 `!!pml.getPathName` / `EVAR PMLLIB` / `!!runMacro` 拼路径，直接在 `Generate()` 末尾内联：
+
+```pml
+	if(!wantOrie eq 'HORIZONTAL')then
+		$p PlaceNozzleLabels: start
+		!placeName = !view.name & '-equinozznote'
+		!placeLayer = object dbref()
+		!viewMems = !view.members
+		... 找 type=LAYE 且 name=!placeName 的那一个 ...
+		!!ce = !placeLayer
+		$M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\LabelPlacement.mac"
+		!!ce = !view
+	endif
+```
+
+- 图层用 `!view.members` 逐个比 `type eq 'LAYE'` 和 `name eq <视图名>-equinozznote` 找，不靠"当前元素"的记忆。
+- 宏路径写死（Lorne 给的），不用再拼 EVAR。
+- 跳层 → `$M` → 跳回视图。
+
+#### 三、怎么确认它到底跑了没有
+
+1. 先在 PDMS 命令行敲 `$p hello` —— 看下方是否出现 `hello`。**如果连这个都不出现，说明命令窗口/消息区没显示 `$p`，前面几轮"没有打印"的结论都要重算。**
+2. `pml rehash all` + `pml reload object nozzleorientationgenerator`。
+3. 出卧式图，应出现 `PlaceNozzleLabels: start`；若打 `LAYE not found` 会跟一行图层名。
+
+校验：结构 0 findings / handle 93 块 MISPLACED 0 / 头表 16 行 = 16 个方法（方法已删，表也删了）。
+
+### 23.180 真凶：备份文件保留了 .pmlobj 扩展名，被 pml rehash 抢先加载
+
+> **已实测通过（2026-12-08 18:4x）**：清掉重名备份后，Lorne 重载对象，卧式管口方位图出完即自动跳到 `<视图名>-equinozznote` 并执行 `LabelPlacement.mac`，标注自动排布生效。他把临时探针 `$P ABC` 注释成 `--$P ABC` 留作以后排查用。
+
+#### 一、Lorne 指出
+
+「你备份居然没有重命名，备份文件还是 pmlobj 格式，pml rehash all 会把备份加载进去，而不是你改的。」
+
+核实：`backup\header_20261208_0830\`、`backup\header_v1_20261208_0852\`、`backup\header_v2_20261208_1100\`
+三个目录里 **55 个文件**仍是 `*.pmlobj / *.pmlfrm / *.mac`。
+插件树里同名对象因此有 **4 份**（3 份备份 + 1 份正本），`backup\` 按字母排在 `object\` 前面，
+`pml rehash all` 建索引时被抢先，内存里编译的是**备份（旧代码）**。
+于是：我改的 `Generate()`、Lorne 加的 `$P ABC`，全都没进内存 —— 前面十几轮"什么都没打印/没生效"全部由此而来。
+
+#### 二、处理
+
+- 55 个文件全部改名，统一 `原名.beforeHeader_<日期>.bak`（沿用项目既有 `X.pmlobj.before23159_20260930_144912.bak` 的写法）。
+- 插件树现在只剩 **21 个** PML 源文件（16 pmlobj + 1 pmlfrm + 4 mac），**同名对象只有一份**。
+
+#### 三、教训（写进项目页）
+
+1. **备份一律改扩展名**：`.pmlobj.bak` / `.pmlobj.before<主题>_<日期>.bak`，绝不能留 `.pmlobj`。
+   `.pmlobj` 在 PMLLIB 树里 = 活代码，`pml rehash all` 会编它。
+2. 杀完必须核一遍：`Get-ChildItem -Recurse -Include *.pmlobj,*.pmlfrm,*.pmlfnc,*.mac` 的**文件名不能重复**。
+3. 诊断"改了没生效"时，**先数重名**，再怀疑 reload —— 这轮我顺序反了，绕了很多圈。
+
+#### 四、下一步
+
+`pml rehash all` → `pml reload object nozzleorientationgenerator`（或重启 PDMS）。
+之后 `$P ABC`（Lorne 加在 Generate 第一行）应立刻出现，说明类终于来自 `object\` 正本。

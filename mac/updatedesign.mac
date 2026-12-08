@@ -1,1 +1,24 @@
+﻿-- ------------------------------------------------------------------------
+--
+-- File:            updatedesign.mac
+--   Type:          Macro
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 执行一条 CALLIBM UUPDATE DESIGN，让 PDMS/E3D 立刻把当前设计库的改动提交 / 刷新
+-- （Update Design），常用于出图前确保数据库内容是最新的。
+--
+-- 用法：$m %PMLLIB%\LayoutTool\mac\updatedesign.mac
+--
+-- 注意：无入参、无返回值，作用于当前 MDB；只是转发 IBM 的 UUPDATE 命令，本插件
+-- 其它逻辑不依赖它。
+--
+-- ------------------------------------------------------------------------
 CALLIBM UUPDATE DESIGN

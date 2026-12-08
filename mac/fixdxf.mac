@@ -1,4 +1,37 @@
-﻿-- fixdxf.mac - clean one DXF in place (manual entry).
+﻿-- ------------------------------------------------------------------------
+--
+-- File:            fixdxf.mac
+--   Type:          Macro
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 把 !!dxfFixPath 指定的一个 DXF 文件交给 mac\dxf_fix.bat（dxf_fix.py 打包成
+-- dxf_fix.exe）原地清洗一遍，覆盖原文件。DrawingExporter 每次导出 DXF 后会自动
+-- 调用同一个清洗器；本宏用于事后补洗已有文件。
+--
+-- 用法：
+--   !!dxfFixPath = 'D:\DRAW-S.dxf'
+--   $m %PMLLIB%\LayoutTool\mac\fixdxf.mac
+--
+-- 步骤：
+--   1) 读 !!dxfFixPath；未赋值（unset）时只打印提示，不做任何事。
+--   2) 从 EVAR PMLLIB 取第一个根目录（PMLLIB 是分号分隔的根列表），把目标路径
+--      写进 <根>\LayoutTool\mac\dxf_fix_req.txt（OVERWRITE）。SYSCOM 命令行带不进
+--      $! 变量，所以用请求文件传参。
+--   3) 用 syscom 调 dxf_fix.bat 读请求文件并清洗；结果写入 mac\dxf_fix.log。
+--
+-- 注意：代码里 !ok = true（请求文件写成功）时走 else 打印 FAILED，!ok = false 时走
+-- syscom 分支打印 processed —— 提示语与分支语义相反，实际成败以 dxf_fix.log 为准。
+--
+-- ------------------------------------------------------------------------
+-- fixdxf.mac - clean one DXF in place (manual entry).
 -- DrawingExporter.pmlobj calls the cleaner automatically after each DXF export;
 -- use this macro to fix a file you already have.
 --

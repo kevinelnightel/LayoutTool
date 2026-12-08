@@ -1,4 +1,41 @@
-﻿-- ============================================================================
+﻿------------------------------------------------------------------------
+--
+-- File:            GridGenerator.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- "出表"流程的画表一半，与 GridDataGet 分工：GridDataGet 只取数、不画图，
+-- 本对象只画表、不取数（数据由调用方先赋给 .rows）。
+-- 按 .kind 取一套列定义（列中心 X、列宽、行高、字高、表头文字），
+-- 在 Draft 里建一个 NOTE 容器，再逐行逐列建 RECTANGLE 外框 + TEXTPRIMITIVE 文字。
+-- 支持 SUPP / PIPE / EQUI / INST / NOZZ 五类表，行方向从表格原点向下排。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  Generate(STRING)                 STRING              主入口。校验视图与数据行，按 kind 配置几何，建 NOTE 容器，再画整张表。
+--  TableConfig()                    BOOLEAN             按 .kind 写入行高、字高、列定义与表头文字，数值对应既有图纸的外观。
+--  MakeColumn(REAL,REAL,REAL)       ARRAY               拼一个列定义；每次调用新建数组，避免数组引用带来的别名问题。
+--  LayerNameForKind()               STRING              按类型给表格容器 NOTE 取名，各类表互不相同，避免两张表抢同一容器。
+--  EscapeText(STRING)               STRING              把文本里的单引号换成双引号，防止文本嵌进命令串时被截断。
+--  NoteGenerate(STRING)             -                   建表格容器 NOTE（名字缺前导 '/' 时补一个），同名元素先删后建。
+--  DrawTable()                      -                   画表格本体：逐行逐列建单元格矩形与文字；设了 .headers 时表头作为第一行。
+--  GenerateNewRow(REAL,REAL,STRING) -                   兼容保留的"单行文字 + 外框"画法，不参与正式出表（正式出表走 Generate）。
+--  SetCellText(STRING)              -                   薄壳，把文字写进当前图元；实现转发给 TextWriter.WriteNote（全插件唯一一份兜底）。
+--
+------------------------------------------------------------------------
+-- ============================================================================
 -- GridGenerator.pmlobj
 -- 图面表格生成器：支吊架表 / 管线表 / 仪表点位表 / 管口方位表
 --

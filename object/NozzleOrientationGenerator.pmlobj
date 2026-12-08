@@ -1,4 +1,50 @@
-﻿-- ============================================================================
+﻿------------------------------------------------------------------------
+--
+-- File:            NozzleOrientationGenerator.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 在当前 VIEW 下建一个专用图层，把视图里每台设备的每个管口在图面上标出来：
+-- ① 逐个管口建 GLABEL 管口名标签（按管口投影点所在象限决定偏移与对齐方向）；
+-- ② 立式设备 / 不筛选模式：画方位角扇形线（贯穿设备中心的 0/90/180/270 中心线
+-- + 每个管口的方位角线，线端标角度）；卧式设备：画四向管口尺寸链。
+-- 只画图面注记，不建表；管口表由 GridDataGet 复用本对象的
+-- EquisFromView()/NozzlesOfEqui()/NozzleAngle() 取数据后交给 GridGenerator。
+-- 由 LayoutToolMain.MethodNozzleOrieFor() 设好 .view/.orientation 后调 .Generate()。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  EquiFromView()                   BOOLEAN             从视图 DrawList 的 ADDE 里找一台设备：ADDE 作用域本身是 EQUI 就直接用，否则在该作用域上 coll all equi 取第一台；找到时由本方法直接写 .this.equi。
+--  EquisFromView()                  ARRAY               遍历 DrawList 的所有 ADDE 收集全部设备（作用域是 EQUI 就收，否则在其上coll all equi），去重后作为设备清单返回。
+--  NozzlesOfEqui(DBREF)             ARRAY               先 coll all nozz for <设备>；取不到再在设备子树里逐层找 NOZZ（ZONE/EQUI 继续下钻，最多 3 层），兼容管口不直属设备的情况。
+--  DetectOrientation()              STRING              用包围盒 object volume(.equi) 按几何判方位：Z 向不短于 X、Y 向即为立式，否则卧式。
+--  Generate()                       STRING              主入口：校验 VIEW → 把 !!ce 切到该 VIEW 并关掉它的 LFRAME → 建图层（<视图名><layerSuffix>）→ 取设备清单 → 逐台画管口名注记，再按模式画方位角扇形线（非卧式）或四向尺寸链（卧式）；卧式末尾跳到 <视图名>-equinozznote 图层并加载 mac\LabelPlacement.mac（MINTELL 自动排布）。
+--  DrawNozzleLabels(ARRAY)          -                   循环每个管口调 DrawNozzleLabel，画完整台设备的管口名注记。
+--  DrawNozzleLabel(DBREF)           -                   按管口投影点相对视图中心的象限（右上/右下/左下/左上）选 XYPS 偏移 ±labelOffset与 JUST/ALIGN 组合，建一个 GLABEL：DDNM 绑管口、GBOX 1mm、CHEI 20mm、引线 LLSTYL 8003、文本色 6、线色 10；名字取管口名去掉「设备名-」前缀。
+--  DrawAngleFan(ARRAY)              -                   立式：把设备中心按视图比例投到图面作锚点，删掉同名旧 VNOTE 后新建VNOTE（<视图名>-anglenote），先画 0/90/180/270 四条中心线，再按管口方位角画线。
+--  NozzleAngle(DBREF)               REAL                以设备位置为中心、管口位置为端点作世界坐标直线（设备中心标高对齐管口），取该方向与正北的夹角取整；管口在设备中心以西时用 360 减。
+--  DrawAngleLine(REAL)              -                   从当前锚点（设备中心）按方位角画一条 STRAIGHT（长度 = max(视图宽,高)/2 + fanExtra，线型 8004、线色 2），在线端建 TEXTPRIMITIVE 写「NN°」（文本色 10）。
+--  DrawNozzleDims(ARRAY)            -                   卧式：按视图范围的东西/南北中线把管口分成左、右、上、下四组，在视图四角（各自再外扩 20mm）各建一条尺寸链；右与上共用 +,+ 角，左与下共用 −,− 角。
+--  DrawDimChain(ARRAY,STRING,ARRAY) -                   建一条 LDIMENSION（DPOS 放角点、TSIZ 7、DLSTYL/PLSTYL 8002、线/文字色 10），排序后逐点补 DPPT；相邻管口在标注方向上坐标相同则只留一个点。
+--  SortNozzles(ARRAY,STRING)        ARRAY               冒泡排序：'E' 按 east 升序，其它按 north 升序；先复制成新数组再排。
+--  AddDimPoint(DBREF)               -                   在尺寸链上建一个 DPPT：DDNM 绑管口、Pltxt '#DEF' 显示实测值、线型 8001，并把 .dimPointCount 自增 1（成员未设置时按 0 起算）。
+--  SetTextSafe(STRING)              -                   薄壳，转发 TextWriter.WriteNote()：把文字写进当前图元（!!ce，本文件里是 GLABEL /TEXTPRIMITIVE），不经命令行词法分析，名字里带单引号也不会被截断。
+--  SafeText(STRING)                 STRING              薄壳，转发 TextWriter.SafeText()：把 unset 变成空串，得到可安全拼接的字符串。
+--
+------------------------------------------------------------------------
+-- ============================================================================
 -- NozzleOrientationGenerator.pmlobj
 -- 管口方位图（设备管口方位标注）
 --
@@ -276,6 +322,7 @@ endmethod
 	--   'NOORIE'    （**暂不返回**：按你的要求现在一律按立式处理，不区分卧式/立式）
 --   'NONOZZ'    设备没有管口
 define method .Generate() is string
+	--$P ABC
 	!view = !this.view
 	if(!view.unset())then
 		return 'NOVIEW'
@@ -301,6 +348,7 @@ define method .Generate() is string
 	!layerName = !view.name + !suffix
 	!labelGenerator = object LabelGenerator()
 	!labelGenerator.LayerGenerate(!layerName)
+
 	-- 设备清单：调用方已给 .equi 就用那一台，否则从视图 AddList 收集全部设备
 	!equiArr = object array()
 	if(!this.equi.unset().not())then
@@ -317,6 +365,7 @@ define method .Generate() is string
 	--   （U/D = 立式，E/W/N/S = 卧式），见 DetectOrientation()。
 	--   判定不出来（UNKNOWN）时**不排除**该设备：宁可多画，也不能因为读不到属性就整张图空着。
 	!wantOrie = !this.orientation
+
 	!nozzCount = 0
 	!equiUsed = 0
 	!orieUnknown = 0
@@ -370,6 +419,28 @@ define method .Generate() is string
 			return 'NOMATCH'
 		endif
 		return 'NONOZZ'
+	endif
+
+	--【23.177·按你的要求】图纸生成的最后一步：跳到本图的 <视图名>-equinozznote 图层，加载 LabelPlacement.mac。
+	--   只对卧式管口方位图做；跳层后 CE 就是那个 LAYE，宏里的 enhance ... for CE 才作用在管口标注上。
+	if(!wantOrie eq 'HORIZONTAL')then
+		!placeName = !view.name & '-equinozznote'
+		!placeLayer = object dbref()
+		!viewMems = !view.members
+		if(!viewMems.unset().not())then
+			do !pi indices !viewMems
+				if(!viewMems[$!pi].type eq 'LAYE')then
+					if(!viewMems[$!pi].name eq !placeName)then
+						!placeLayer = !viewMems[$!pi]
+					endif
+				endif
+			enddo
+		endif
+		if(!placeLayer.unset().not())then
+			!!ce = !placeLayer
+			$M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\LabelPlacement.mac"
+			!!ce = !view
+		endif
 	endif
 	return 'OK'
 endmethod
@@ -496,6 +567,34 @@ endhandle
 	!xoff = !view.xypos.east  + (!centerPos.east  - !midEast)  * !vscale
 	!yoff = !view.xypos.north + (!centerPos.north - !midNorth) * !vscale
 	-- 方位图锚点 VNOTE（老版 3708-3734，并把它命名为 <视图名>-anglenote）
+	!noteName = !view.name + '-anglenote'
+	--【修正·23.165·v2】重复点「生成」时上一次的 VNOTE 还在 → name 报 (41,12)。
+	--   ① 删旧锚点必须在 NEW VNOTE **之前**（写在 NEW 之后，删掉的是刚建的那条）；
+	--   ② **不能把 CE 摆到 VIEW**：这个锚点原本建在「标签层 LAYE」下（LayerGenerate 的
+	--      NEW LAYER 把 CE 停在该层上），CE=VIEW 会报 (41,8) Cannot create a VNOT at this level；
+	--   ③ 所以只做「记住 CE → 切到旧锚点删掉 → $!back 还原」，新建时的父级与改前完全一致。
+	!back = !!ce
+	!oldOk = true
+	!oldNote = object DBREF()
+	!oldNote = !noteName.dbref()
+	handle any
+		!oldOk = false
+	endhandle
+	if(!oldOk)then
+		!oldOk = !oldNote.unset().not()
+	endif
+	if(!oldOk)then
+		-- 只在确实是 VNOTE 时才删：防止老版本把视图改名后 !noteName.dbref() 指到 VIEW
+		!oldOk = false
+		if(!oldNote.type eq 'VNOT')then
+			!oldOk = true
+		endif
+	endif
+	if(!oldOk)then
+		!!ce = !oldNote
+		DELETE VNOTE
+		$!back
+	endif
 	NEW VNOTE
 	XYPS X $!xoff Y $!yoff
 	JUST Left
@@ -513,20 +612,6 @@ endhandle
 	FCOLOUR 2
 	MSTYLE Off
 	MCOLOUR 2
-	!noteName = !view.name + '-anglenote'
-	--【修正·2026-11-11】重复点"生成"时上一次的 VNOTE 还在 → name 报 (41,12)。
-	--   先删同名旧锚点再建；删完把 CE 切回 view，保证 NEW VNOTE 挂在正确父级。
-	!oldOk = true
-	!oldNote = object DBREF()
-	!oldNote = !noteName.dbref()
-	handle any
-		!oldOk = false
-	endhandle
-	if(!oldOk)then
-		$!oldNote
-		DELETE VNOTE
-		!!ce = !view
-	endif
 	name $!noteName
 	--【本次新增·按你的要求】先画**设备本身的东西南北中心线**（方位角 0 / 90 / 180 / 270），并各自标注角度。
 	--   复用 DrawAngleLine：它从当前锚点（= 设备中心）沿给定方位角画一条线、并在线端标角度，
@@ -874,3 +959,5 @@ define method .SafeText(!s is string) is string
 	!writer = object TextWriter()
 	return !writer.SafeText(!s)
 	endmethod
+--------------------------------------------------------------------------------------
+--------------------------------------------------------------------------------------

@@ -1,3 +1,41 @@
+﻿-- ------------------------------------------------------------------------
+--
+-- File:            reload_layouttool.mac
+--   Type:          Macro
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 改过 object\*.pmlobj 或 form\*.pmlfrm 之后，用一条命令把整套插件重新载入内存：
+-- 先 pml rehash all 建符号表，再逐个 pml reload object，最后重载主表单。不重载对象
+-- 会继续用内存里的旧模块，调用时报 (2,779) Method <XXX>.<method> not found。
+--
+-- 用法：$m %PMLLIB%\LayoutTool\mac\reload_layouttool.mac
+--
+-- 步骤：
+--   1) pml rehash all —— 重建 PMLLIB 文件索引（新增 / 改名文件必须做）。
+--   2) pml reload object <名> —— 逐个重载本插件 16 个对象：
+--        costelement  dimensiongenerator  drawingexporter  drawinggenerator
+--        griddataget  gridgenerator  labelgenerator  limitdbelementget
+--        limitsnotegenerator  notegenerator  nozzleorientationgenerator
+--        sheetgenerator  textwriter  viewannotation  viewconfig  xmlgenerator
+--      textwriter 必须排在被它调用的生成器之前载入，所以单独列出。
+--   3) pml reload form !!LayoutToolMain —— 重载主表单。
+--
+-- 注意：
+--   · 只改了一个文件时，单独 reload 那一个就够。
+--   · 表单重载后必须关掉再打开窗口：已打开的窗口不会自己刷新，init 代码
+--     （如 MethodSetDrawingSize 重算表格原点）也不会重跑。
+--   · 23.162 起 MatchLineGenerator 与 mac\PositionEastQickSort.pmlfnc 已移除
+--     （源码留在 backup\），所以本宏里没有它们。
+--
+-- ------------------------------------------------------------------------
 -- ==========================================================================
 --  LayoutTool - reload everything (single command)
 --

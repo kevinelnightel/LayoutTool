@@ -1,4 +1,35 @@
-﻿define object XmlGenerator
+﻿------------------------------------------------------------------------
+--
+-- File:            XmlGenerator.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 负责 "Drawlist.xml" 这个配置文件的存与读，本身不持有任何状态。
+-- .GenerateXmlFile() 把表单里的全域 DrawList / RemoveList，以及每个
+-- ViewConfig（视图范围、视向、比例、轴网、绘图种类、相对标高、
+-- 各自的 DrawList/RemoveList）按标签格式写成文本文件；
+-- .LoadXmlFile() 再把该文件解析回 3 个数组，交回表单还原界面。
+-- "LayoutToolMain" 的 Export/Load Drawlist File 两个按钮直连这两个方法。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  GenerateXmlFile(ARRAY,ARRAY,ARRAY,STRING)   -                   按 "DrawList / RemoveList / ViewConfigList" 三段拼出文本行，再整体覆盖写盘。
+--  LoadXmlFile(STRING)              ARRAY               读该文件：先收集所有 <ViewDL>/<ViewRL> 行，再按起止标签定位三段，逐行解析出全域清单与 ViewConfig 对象，并把 <ViewDL>/<ViewRL> 按视图名归并。
+--
+------------------------------------------------------------------------
+define object XmlGenerator
 	
 endobject
 --------------------------------------------------------------------------------------

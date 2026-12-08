@@ -1,4 +1,38 @@
-﻿define object SheetGenerator
+﻿------------------------------------------------------------------------
+--
+-- File:            SheetGenerator.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 建图纸骨架：在已有 DRWG 下建 SHEET、一张 VIEW、六个 VSECTION 与六个 FPLANE、
+-- 五个 USER_* 图层和一个空白 VNOTE，最后刷新图纸（sheetupdate）。
+-- Generate('SHEE') 时跳过建 SHEET，其余照建。
+-- 只建容器与图层，不画标注、不画表格——标注与出表由后续对象完成。
+-- 被表单的"生成视图"流程调用（DRWG 由 DrawingGenerator 先建好）。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  Generate(STRING)                 -                   主入口，按成员依次建图幅、视图、六切面、图层，最后刷新图纸。
+--  GenerateSheet(STRING,STRING)     -                   建一张图幅并设尺寸与方位。
+--  GenerateView(STRING,STRING,STRING,POSITION,STRING,STRING,STRING,STRING,STRING,STRING)   -                   建一张 VIEW，设方向、视线中心、比例、样式、图面尺寸与位置，并挂 DrawList、颜色规则、消隐规则。
+--  GenerateVsection(STRING,STRING,POSITION,POSITION)   -                   给视图建六个 VSECTION、六个 FPLANE（西/南/下/东/北/上），再逐面 PLRF 关联。
+--  GenerateLaye(STRING,STRING,STRING,STRING)   -                   在视图下建五个用户图层（USER_Equip_Dims / USER_Dims / USER_Labs / USER_Notes /USER_Tags），逐个设全套 Draft 属性，并在 USER_Notes 下建一个空白 VNOTE。
+--  sheetupdate()                    -                   切到 SHEE 级并执行宏 updatedesign.mac，刷新图纸显示。
+--
+------------------------------------------------------------------------
+define object SheetGenerator
 	--用来在draft里生成图面
 	member	.drawingName			is	string
 	member	.sheetName				is	string

@@ -1,4 +1,75 @@
-﻿define object LabelGenerator
+﻿------------------------------------------------------------------------
+--
+-- File:            LabelGenerator.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 出图流程里"往图纸上打标注"的一段，由 LayoutToolMain 的 Generate 按钮调用
+-- （先给 .view 与 .layoutKind 赋值，再调 .Generate()）。
+-- 按 .layoutKind 分成三条互不影响的流程：设备布置图（EquiLayout）、仪表点位图
+-- （InstLayout）、其它图种走管道平面布置图。三条流程都是"取数 → 逐条建 SLABEL
+-- → 贪心避让 + 消重叠 → 按方位补 Cpoffset"。
+-- 产出是 DRAFT 里的 SLABEL（落在 <图名>/INSTLABELS、SUPPLABELS、PIPELINELABELS、
+-- NOZZLES、EQUILABELS 之下）与 <视图名>/xxx_Labs 图层。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  Generate()                       -                   读 .layoutKind 后分派：'EquiLayout' → .GenerateEquiLayout()，'InstLayout' → .GenerateInstLayout()，其余（含未设）→ .GeneratePipeLayout()。
+--  GeneratePipeLayout()             -                   管道平面布置图流程：依次生成 INST（名字按 '-' 拆段拼成 #/ 多行）、SUPP（只留attype 含 *SUPP*/*HANG*）、PIPE（每条管线一个连续编号 1..N）三段，NOZZ 段整段已注释停用。
+--  GenerateEquiLayout()             -                   设备布置图流程：先标管口 NOZZ（文字 = 管口名去掉父设备名与 - / . 分隔符），再按 .GetEquiInView() 标设备名（文字取 .flnn，字高 5mm）。
+--  GenerateInstLayout()             -                   仪表点位图流程：只标仪表（.GetInstInView()），文字取 .namn（取不到用 .flnn），按 '-' 切段：首段原样，其后每段拼成 ' #/<段>'，段为空则补一个空格。
+--  GreedyDefaults()                 -                   给"尚未赋值"的成员填默认值（每个先 .unset() 判断，外部先赋值即可覆盖）：圈数 4、递进 9mm、penOverlap 100000、penFrame 12000、distCost 24、退火 150 次 / 初温 15000，escapeRadii 与 crossFixRadii 也在这里建成数组。
+--  PrepareCostContext()             -                   避让计算的唯一准备入口：先调 .GreedyDefaults()，再把图幅算进成员（.view.xypos 为中心、.view.size 的一半为半宽高），供最内层代价函数直接读、不再读库。
+--  LabelExtent(DBREF,REAL)          ARRAY               估一条标注的文字外框：先读 SLABEL 的 .atext，为空再读 .atex，按字数与 #/ 换行数估算。
+--  AnnotationOptimization(ARRAY)    -                   贪心避让主流程：.BuildObstacles() → .SortByDifficulty()（框大的先放）→ 逐个调.UpdateSlabPosition() 取偏移（第 1 个固定偏 5/5）→ .OverlapFixPass() 最多 2 轮，最后对每条标注的 dbElement 发 `offset x y` 落到 DRAFT。
+--  UpdateSlabPosition(ARRAY,REAL,REAL)   ARRAY               为一条标注挑偏移：取 .CostBuild() 的候选，只与最近 greedyMaxNeigh 个邻居比代价（内圈 12 个已够好就跳过外圈），再做几何避让与出口搜索。
+--  CostCalculation(REAL,REAL,REAL,REAL,REAL,REAL,REAL,REAL,REAL)   REAL                单候选代价（最内层，不读库不建对象）：按 ①框重叠 ②盖住对方起始点 ②b 盖住自己起始点 ⑤超出图框 ⑥离锚点距离 累加罚分；③引线相交、④引线穿框两段已注释停用。
+--  SegRectHit(REAL,REAL,REAL,REAL,REAL,REAL,REAL,REAL)   BOOLEAN             线段与"中心+半宽高"矩形是否相交：先判两端点是否落在矩形内，再逐条边调 .SegSegHit()。
+--  SegSegHit(REAL,REAL,REAL,REAL,REAL,REAL,REAL,REAL)   BOOLEAN             两线段严格相交判定：端点分居对方两侧（d1*d2<0 且 d3*d4<0）；共线、端点相触不算相交。
+--  CostBuild()                      ARRAY               构造候选偏移表：12 个 30° 方向 × greedyTier 圈，第 k 圈半径 = greedyGap×k；含 0 分量的正方向初值代价 (k-1)×10，斜方向 (k-1)×5（正方向不推荐）。
+--  GenerateNote(DBREF,STRING,DBREF) -                   建一条 SLABEL：按 element.type 定颜色（INST 10、InstLayout 下 INST 6、EQUI 10、NOZZ 127、ATTA 23、其它 37）与字高（INST 2mm、EquiLayout 下设备名 5mm、其它 2.5mm），设 CHEI/TSIZ 等属性，再 .SetSlabText() 写文字、TMRF SYTM 绑样式。
+--  LayerGenerate(STRING)            -                   建一个相对图层：NEW LAYER $!name；同名已存在（报 41,12）时走 handle 分支，记下 !!ce 后 delete LAYER 删掉旧图层再切回，随后写一整套默认属性（FONT 11、CHEI 2.5mm、JUST Left、ALIGN Bbody、POSFOR ENU 等）。
+--  ApplyCpoffset(ARRAY,STRING)      -                   按标注相对被标对象的方位（读 SLABEL 的 .xypos）发反方向 Cpoffset 微调：PIPE 四象限斜移 2.82mm；SUPP 正方向 3.5mm、斜方向 1.7mm；INST 精确反方向 4mm。
+--  SetSlabText(STRING)              -                   薄壳：new TextWriter() 后转发 .WriteSlab(!mess)，把文字写进当前 SLABEL（ATEXT/ATEX 两套 codeword，全插件唯一一份三级兜底）。
+--  SortByDifficulty(ARRAY)          ARRAY               best-fit first：按框面积（xLen×yLen）降序就地插入排序，大框先放。
+--  BuildDirs()                      ARRAY               冲突消除与退火共用的 12 个方向单位向量（每 30° 一个），首次调用时建好存入 .repairDirs。
+--  BoxHit(REAL,REAL,REAL,REAL,REAL,REAL,REAL,REAL)   BOOLEAN             两个"中心+宽高"矩形是否重叠：|dx| < (aw+bw)/2 且 |dy| < (ah+bh)/2。
+--  FindEscape(REAL,REAL,REAL,REAL)  ARRAY               出口搜索：按 escapeRadii 由近到远、12 方向逐个试，取第一个"在图框内且.BoxHitPen() < escapeMinPen"的位置（用于标注被大设备整个盖住的情形）。
+--  TryRelocate(ARRAY,REAL)          BOOLEAN             把第 idx 条标注挪到最近的"不压几何、不与其他框重叠、在图框内"的候选（tier 圈 × 12 方向，半径 greedyGap×k）。
+--  GenerateEquiPlateLabels()        -                   把设备名排到视图外围：设备按最近边分到 EAST/WEST/NORTH/SOUTH 四组，记下视图范围与比例，再每侧调 .PlacePlateSide() 排序堆叠。
+--  PlacePlateSide(ARRAY,STRING,STRING)   -                   单侧排列：按沿边坐标排序（EAST/WEST 按 north，NORTH/SOUTH 按 east），沿边按 plateSpace 间隔堆叠、夹在视图范围边界内，逐条调 .MakePlateLabel()。
+--  MakePlateLabel(DBREF,STRING,REAL,REAL,REAL,REAL,STRING)   -                   建一条外围设备名标注：文字 "名字 EL <标高> m"，样式 <图名>/DIMLABELS/<side>-Bbody，折线引线 LSHA Bent，最后按 (lx-ex)/(ly-ey)×sheetScale 发 offset。
+--  AnnealLabels(ARRAY)              -                   模拟退火（阈值接受变体）：先找出仍两两重叠的标注，按 annealRadius 建邻居短名单（封顶 16 个），再在 annealIterations 轮里用伪随机挑冲突标注与候选方向，新代价 < 旧代价 + 温度就接受。
+--  LabelLocalCost(ARRAY,REAL,REAL,REAL,ARRAY)   REAL                一条标注在给定偏移下的局部代价：对邻居短名单逐个调 .CostCalculation()（基数 0），再加上 .BoxHitPen() 的几何惩罚。
+--  LeaderCrossCount(ARRAY,REAL,REAL,REAL)   REAL                统计第 idx 条引线与全表其它引线的相交次数（线段-线段相交，全量比对）。
+--  LeaderConflictCount(ARRAY,REAL,REAL,REAL)   REAL                冲突数 = 引线相交数（.LeaderCrossCount()）+ 引线穿过对方标注框的次数（.SegRectHit()）。
+--  LeaderConflictSub(ARRAY,REAL,ARRAY,REAL,REAL)   REAL                同上的性能版：只跟 !near 里的邻居比，且额外把"自身框与邻居框重叠"也计为冲突。
+--  CrossFixPass(ARRAY)              REAL                专门消除引线交叉：先全量筛出有冲突的标注，再按 crossFixRadii 远移、12 方向试，找到冲突更少且 .BoxHitPen() < escapeMinPen 的位置就写回。
+--  OverlapFixPass(ARRAY)            REAL                轻量消重叠：60mm 网格找重叠对，对每个仍重叠的标注在 12 方向 × 5 个半径（9/18/27/36/45mm）里挑"不重叠且代价最低"的位置，一轮只改一次。
+--  ShrinkPass(ARRAY)                REAL                向锚点收缩：偏移超过 greedyGap/2 的标注，只试"往 E 收 / 往 N 收 / 两边各收一个 gap"三个候选，.LabelLocalCost() 更低就接受。
+--  RepairPass(ARRAY)                REAL                网格化冲突消除：60mm 网格登记所有标注框，对每对重叠（只取 j>i）调 .TryRelocate()挪后放的那条。
+--  StatLog(STRING,ARRAY)            -                   把当前偏移统计追加到 <PMLLIB>/LayoutTool\mac\zz_anneal.log：阶段标签、条数、最大/平均偏移、超过 40mm 的条数。
+--  AnnealLog(REAL,REAL,REAL)        -                   往同一个 zz_anneal.log 追加一行退火运行记录（'hot= iter= accepted='）。
+--  BuildObstacles()                 -                   建图面几何障碍表：按 drawing = model×vscale + (view.xypos - view.size/2 -volume.from×vscale) 换算，50mm 网格；登记 TUBI（管线包围箱）、INST、VALV、PCOM/ELBO/TEE 的包围箱（EQUI 那段取数数组当前为空，设备不做障碍）。
+--  AddBoxObstacle(REAL,REAL,REAL,REAL,REAL,REAL)   -                   把模型坐标矩形先与视图范围（.obsLimE1..N2）求交集，交集为空就丢弃，再换算成图面 mm 并外扩 !r，转给 .AddRect()。
+--  AddRect(REAL,REAL,REAL,REAL,REAL)   -                   登记一个实心矩形障碍（图面 mm）：[x1,y1,x2,y2,pen] 追加进 .obsRects，并按 50mm 网格把它的下标压进 .obsRectGrid（越界格已夹紧）。
+--  AddObstacle(REAL,REAL,REAL,REAL,REAL,REAL)   -                   登记一条"线段 + 半宽"障碍：[x1,y1,x2,y2,r,pen, 包围盒 4 值] 追加进 .obsSegs，按 50mm 网格（外扩 !r）登记下标。
+--  BoxHitPen(REAL,REAL,REAL,REAL)   REAL                一个标注框（中心+半宽高，图面 mm）压到多少代价：按 50mm 网格取候选格，先查实心矩形（设备/仪表/阀门/管件），再查线段包围盒。
+--
+------------------------------------------------------------------------
+define object LabelGenerator
 	member .view is dbref
 	--【本次新增·按你的要求】图纸种类（Drawing Setting 的 Layout 选项）：
 	--   'EquiLayout'（设备布置图）= 只出**设备名标注**（文字取 .flnn、字号 5mm），

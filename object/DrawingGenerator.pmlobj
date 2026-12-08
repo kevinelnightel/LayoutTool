@@ -1,4 +1,55 @@
-﻿define object DrawingGenerator
+﻿------------------------------------------------------------------------
+--
+-- File:            DrawingGenerator.pmlobj
+--   Type:          Object Definition
+--   Group:         LayoutTool Application
+--     Keyword:     LayoutTool
+--   Module:        draft
+--   Replaces:
+--
+-- Author:          LayoutTool contributors
+-- Created:         2026-10-31
+--
+--
+-- Description:
+-- 出图流程的第一步：在 DRAFT 里按图名新建 DRWG，然后把出图所需的全部库
+-- 一次建齐 —— 表现/规则库（LIBY、RPLB-STYL、RPLB-REPR+RRST、HSTYL+HRST、
+-- DLLB、TRLB）与标注符号库（LALB：DIMLABELS、GRIDLABELS、INSTLABELS、
+-- EQUILABELS、SUPPLABELS、PIPELINELABELS、NOZZLES，以及 LIBY/SYLB 北向标）。
+-- 各库的分工：STYL=图层（元素类别）线型/颜色，RRST=元素到 STYLE 的映射规则，
+-- HSTYL/HRUL=消隐填充，DLLB=图面元素清单，TRLB=tagrule，
+-- LALB=各类 SLABEL/标注的文字与几何样式，SYLB=北向标符号。
+-- 建好后由后续的图面标注流程按 /<图名>/<库>/<样式> 引用；
+-- 由主表单 LayoutToolMain.MethodGenerateView() 设好成员后调 .Generate()。
+--
+------------------------------------------------------------------------
+--
+-- Methods defined:
+--
+--  Method call                      Return              Description
+--  ===========                      ======              ===========
+--  Generate()                       -                   一次调用按固定顺序建齐 DRWG、规则库与标注库（内部 17 次子调用）。
+--  GenerateDrwg(STRING,STRING)      -                   NEW DRWG /<图名>，并写整套出图缺省值（SIZE、FONT 1、UCOD mm、各线型色 1 号 Solid）。
+--  GenerateLiby(STRING,STRING)      -                   NEW LIBY /<图名>/LIBY，写与 DRWG 相同的缺省值；后面的 SYLB 就建在它下面。
+--  GenerateSTYL(STRING)             -                   建 /<图名>/STYL 与 PIPE/EQUI/STEEL/ASL/HVAC/GRID/INST 七条 STYLE（DLEV 6；PIPE-SINGLE 那条被 $( ) 注掉，当前不建）。
+--  GenerateRRST(STRING)             -                   建 REPR/RRST ALL 与 7 条 RRULE，把元素类型映射到 STYL 的 STYLE ——GRID=SCTN 且 GTYPE 含 XGRD/YGRD；INST=ALL INST；PIPE=ALL PIPE；EQUI=ALL EQUIPMENT；ASL=ALL SUBSTRUCTURE；STEEL=FRMWORK/SBFR/SCTN；HVAC=ALL HVAC。
+--  GenerateHSTYL(STRING)            -                   建 RPLB /<图名>/HSTYL 与 HSTYL ALL，写消隐缺省：轮廓 SolidThick 且 2 号色、填充 SystemStyle 1 且 5 号色（供 HRUL 里的 HRULE 引用）。
+--  GenerateHRUL(STRING)             -                   建 RPLB /<图名>/HRUL、HRST ALL 与唯一一条 HRULE HatchAll（判据 ALL，消隐样式指向上面的 HSTYL/ALL）。
+--  GeneratePLLB(STRING)             -                   NEW PLLB /<图名>/PLANES，建切面（plane）库；库内不建任何条目。
+--  GenerateTRLB(STRING)             -                   NEW TRLB /<图名>/TAGRULE，建 tagrule 库；库内不建条目，留给调用方补。
+--  GenerateDLLB(STRING,ARRAY,ARRAY) -                   建 DLLB /<图名>/DRAWLIST + IDLIST DRWG，把两份 dbref 列表写成图面清单：drawlist 逐条 ADDENTRY、removelist 逐条 REME，类型名都取 .dbref().type 送 IDNM。
+--  GenerateDimensionLabels(STRING,STRING)   -                   建 LALB /<图名>/DIMLABELS 及 EAST/WEST/NORTH/SOUTH 四个 SYTM，每个 SYTM 是40mm 引线 STRAIGHT + 文字 TEXTPRIMITIVE（ALIGN Hbody、BTEX '#ATEX'），供尺寸文本换行。
+--  GenerateBbodyLabelLib(STRING,STRING)   -                   在已存在的 DIMLABELS 下补建 EAST/WEST/NORTH/SOUTH 四个 -Bbody 样式：几何与字高照抄原样式，只把 ALIGN 改 Bbody、XYPS 的 X 往东 +200mm（不自动换行）。
+--  GenerateSylbRule(STRING,STRING)  -                   先在 /<图名>/LIBY 下建 SYLB（已存在则复用，handle 41,12 不报错不重建），再建一个北向标 SYTM：30mm 圆、正十字线、'PN' 与 0/90/180/270° 四个角度文字，以及箭头处的八条羽状短线。
+--  GenerateNozzLib(STRING,STRING)   -                   建 LALB /<图名>/NOZZLES + 单个居中文字的 SYTM NOZZ（BTEX '#ATEX'，色 10），供管口名 SLABEL 引用。
+--  GeneratePipelineLabelLib(STRING,STRING)   -                   建 LALB /<图名>/PIPELINELABELS + SYTM PIPE：MARKPRIMITIVE + 8mm 菱形（转 45°，线色 10、定位点色 9）+ 中心文字，做管道标注符号。
+--  GenerateSuppLabelLib(STRING,STRING)   -                   建 LALB /<图名>/SUPPLABELS + SYTM SUPP：MARKPRIMITIVE + 7mm 菱形（线色 10、定位点色 9）+ 中心文字，做支架标注符号。
+--  GenerateGridLabelLib(STRING,STRING)   -                   建 LALB /<图名>/GRIDLABELS（字高 4）+ EAST/WEST/NORTH/SOUTH 四个 SYTM，每个是 MARKPRIMITIVE（定位点色 9）+ CIRCLE（东西 16mm、其余 15mm）+ 文字。
+--  GenerateInstlabelLib(STRING,STRING)   -                   建 LALB /<图名>/INSTLABELS + SYTM INST：MARKPRIMITIVE（色 9）+ 8mm 圆+ CHEI 2mm 居中文字，画仪表气泡。
+--  GenerateEquiLabelLib(STRING,STRING)   -                   建 LALB /<图名>/EQUILABELS（字高 5mm）+ SYTM EQUI 单个居中文字，线/填充/文字统一 10 号，供设备名 SLABEL 引用。
+--
+------------------------------------------------------------------------
+define object DrawingGenerator
 	--用来在draft里生成图面
 	member	.drawingName			is	string
 	member	.drawingSize			is	string
