@@ -1,6 +1,6 @@
 ﻿# LayoutTool 接手档案（给 AI 看的工作状态，不用翻 PORTING_LOG）
 
-> 最后更新：2026-12-08（**23.170** 21 个源文件全部加官方风格中文文件头：文件信息 + 成员 + 方法清单（作用/入参/返回）+ 调用关系；只加注释、行为零改动；§1 文件表按当日实测重算），对应 `PORTING_LOG.md` **23.160 ~ 23.170**
+> 最后更新：2026-12-24（**23.181** Lorne 两处小改：drawlist 文件框改 SELECT；LabelGenerator.StatLog 按 PMLLIB 各段找含 LayoutTool\mac 的根写 zz_anneal.log；§1 文件表重算），对应 `PORTING_LOG.md` **23.160 ~ 23.181**
 > 用途：新会话直接读这一份即可接手，省 token。日志只用来查细节。
 > 本文件两处同一内容：`E:\DeepSeek\WorkSpace\LayoutTool\AGENT_STATE.md`（我读这份）
 > 与 `E:\AVEVA\Addin\PMLLIB\LayoutTool\AGENT_STATE.md`（随插件走）。
@@ -64,7 +64,7 @@ $M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\reload_layouttool.mac"
 
 | 文件 | 行数 | 字节 | SHA256 前 16 位 |
 |------|------|------|------------------|
-| `form\LayoutToolMain.pmlfrm` | 2112 | 103929 | `ce4829d53a405c61` |
+| `form\LayoutToolMain.pmlfrm` | 2112 | 103931 | `fd823748249eb486` |
 | `mac\reload_layouttool.mac` | 84 | 4201 | `1c1cf087a76ccc19` |
 | `mac\updatedesign.mac` | 23 | 846 | `6df862f8601685c8` |
 | `object\CostElement.pmlobj` | 33 | 1697 | `59bd789ab339cad5` |
@@ -73,7 +73,7 @@ $M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\reload_layouttool.mac"
 | `object\DrawingGenerator.pmlobj` | 1426 | 36692 | `f95ff906343dda1c` |
 | `object\GridDataGet.pmlobj` | 558 | 26061 | `13720b9c66d138e7` |
 | `object\GridGenerator.pmlobj` | 630 | 33455 | `4ca71ae28e70de69` |
-| `object\LabelGenerator.pmlobj` | 3209 | 127389 | `4c813e7982251ebc` |
+| `object\LabelGenerator.pmlobj` | 3217 | 127571 | `8c62d679a6c96184` |
 | `object\LimitDbelementGet.pmlobj` | 213 | 10124 | `6d0c965e7932b892` |
 | `object\LimitsNoteGenerator.pmlobj` | 606 | 26867 | `f4cd8c2e6d90362d` |
 | `object\NoteGenerator.pmlobj` | 198 | 8456 | `ebb3221d41a63f8d` |
@@ -83,7 +83,7 @@ $M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\reload_layouttool.mac"
 | `object\ViewAnnotation.pmlobj` | 44 | 2755 | `3d5eddc66316986c` |
 | `object\ViewConfig.pmlobj` | 72 | 4747 | `6ac6f168c29b8dc2` |
 | `object\XmlGenerator.pmlobj` | 304 | 13730 | `f9d270a00e579732` |
-| `PORTING_LOG.md` | 12574 | 689318 | — |
+| `PORTING_LOG.md` | 12608 | 691728 | — |
 
 **⚠ 铁律（23.180）**：插件树里**任何备份都不许保留 `.pmlobj` / `.pmlfrm` / `.pmlfnc` / `.mac` 扩展名** —— `pml rehash all` 会把它当活代码编进索引，`backup\` 排序靠前就会抢在 `object\` 正本之前被加载（表现为"改了代码不生效、也不报错"）。备份一律加 `.bak` 后缀；改完用 `Get-ChildItem -Recurse -Include *.pmlobj,*.pmlfrm,*.pmlfnc,*.mac` 核一遍**文件名不能重复**。
 

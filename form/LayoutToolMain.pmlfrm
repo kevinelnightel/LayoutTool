@@ -1545,7 +1545,7 @@ endmethod
 --设置drawlist的配置文件
 define method .MethodOpenDrawlistFile()
 	using namespace 'Aveva.Pdms.Presentation'
-	!browser = object PMLFILEBROWSER('SAVE')
+	!browser = object PMLFILEBROWSER('SELECT')
 	var !userEvar '%PDMSUSER%'
 	!browser.show(!userEvar, 'Drawlist.xml', 'Drawlist file', false, 'xml files (*.xml)|*.xml', 2)
 	!outFileName = !browser.file()

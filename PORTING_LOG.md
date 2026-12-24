@@ -12572,3 +12572,37 @@ pml reload object nozzleorientationgenerator
 
 `pml rehash all` → `pml reload object nozzleorientationgenerator`（或重启 PDMS）。
 之后 `$P ABC`（Lorne 加在 Generate 第一行）应立刻出现，说明类终于来自 `object\` 正本。
+
+### 23.181 两处小改：文件选择框改 SELECT；StatLog 按 PMLLIB 各段找插件目录（Lorne，2026-12-21）
+
+#### 一、改动（只动两处，源码由 Lorne 改；DeepSeek 只检查并记录）
+
+| 文件 | 位置 | 改前 | 改后 |
+|---|---|---|---|
+| `form\LayoutToolMain.pmlfrm` | `.MethodOpenDrawlistFile()`（约 1546-1557） | `!browser = object PMLFILEBROWSER('SAVE')` | `!browser = object PMLFILEBROWSER('SELECT')` |
+| `object\LabelGenerator.pmlobj` | `.StatLog()`（2829 起） | `!root = !mls.before(';')`（只取 PMLLIB 第一段） | `!mlsArr = !mls.split(';')`，逐段 `object file(段 + 'LayoutTool\mac')` 判断 `EXISTS()`，第一个命中的段作 `!root`，`break` |
+
+效果：
+- 打开 drawlist 配置文件时改成**选择**模式（原来是保存对话框，用起来像在另存）。
+- PMLLIB 第一段不是插件所在根时，`zz_anneal.log` 也能落到真正含 `LayoutTool\mac` 的根；
+  原来只取第一段，会写到别的根（或写不出来）。
+
+#### 二、核实（只读，未改源码）
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_structure.ps1` | `FINDINGS: 0 (structure OK)`，17 文件 |
+| `check_pml_handle.ps1` | 93 块，`MISPLACED: 0` |
+| 编码 / 行尾 | 两文件 UTF-8 BOM、LF，与改前一致 |
+| 方法表 | 方法数未变（LabelGenerator 41、表单 55），官方格式文件头不用改 |
+| API 先例 | `!text.split(';')`、`object file(path)` + `.exists()` 在交付 PMLLIB 里都有（`abaview.pmlobj:547`、`admcontrol.pmlobj:715` 等） |
+
+#### 三、两点留档
+
+1. `PMLFILEBROWSER('SELECT')` 的 `SELECT` **不在 AVEVA 文档里**（PML File Browser 说明：构造参数只写
+   `OPEN` / `SAVE`，缺省为 Open；本机 `PMLFileBrowser.dll` 的字符串里也只有 `OPEN`、`SAVE`）。
+   若实测这个对话框能正常“打开”就没问题；若报错或还弹保存框，参数应改成 `'OPEN'`。源码没动，等 Lorne 确认。
+2. `.StatLog()` 的改动只覆盖了日志写入；同文件的 `.AnnealLog()`（2869 起）仍用 `!mls.before(';')` 旧写法，
+   多根 PMLLIB 下它可能写到别的根。未改，留待确认。
+3. `--q var !mlsArr` 是 Lorne 调试时留下的注释行（`--` 开头，不影响执行）。
+4. 循环里若没有任何段含 `LayoutTool\mac`，`!root` 仍保持整串 PMLLIB（含 `;`），日志路径会失效但不报错。

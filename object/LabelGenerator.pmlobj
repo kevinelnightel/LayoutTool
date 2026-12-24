@@ -2831,7 +2831,15 @@ define method .StatLog(!tag is string,!list is array)
 	!root = !mls
 	!semi = !mls.match(';')
 	if(!semi gt 0)then
-		!root = !mls.before(';')
+		!mlsArr = !mls.split(';')
+		--q var !mlsArr
+		do !mlsPath values !mlsArr
+			!rootFile = object file(!mlsPath + 'LayoutTool\mac')
+			if(!rootFile.EXISTS())then
+				!root = !mlsPath
+				break
+			endif
+		enddo
 	endif
 	!path = !root & 'LayoutTool\mac\zz_anneal.log'
 	!n = !list.size()
