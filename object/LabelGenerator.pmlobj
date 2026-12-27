@@ -2871,7 +2871,14 @@ define method .AnnealLog(!hot is real,!accepted is real,!budget is real)
 	!root = !mls
 	!semi = !mls.match(';')
 	if(!semi gt 0)then
-		!root = !mls.before(';')
+		!mlsArr = !mls.split(';')
+		do !mlsPath values !mlsArr
+			!rootFile = object file(!mlsPath + 'LayoutTool\mac')
+			if(!rootFile.EXISTS())then
+				!root = !mlsPath
+				break
+			endif
+		enddo
 	endif
 	!path = !root & 'LayoutTool\mac\zz_anneal.log'
 	!line = object array()

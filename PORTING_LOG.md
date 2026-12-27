@@ -12606,3 +12606,56 @@ pml reload object nozzleorientationgenerator
    多根 PMLLIB 下它可能写到别的根。未改，留待确认。
 3. `--q var !mlsArr` 是 Lorne 调试时留下的注释行（`--` 开头，不影响执行）。
 4. 循环里若没有任何段含 `LayoutTool\mac`，`!root` 仍保持整串 PMLLIB（含 `;`），日志路径会失效但不报错。
+
+### 23.182 DXF 刷格式失效：PMLLIB 首段被 Yuzuha 占了，FixDxf 还在取第一段
+
+#### 一、现象
+
+Lorne：现在导出 DXF 后刷格式（清洗）不生效。`mac\dxf_fix.log` 最后一条停在 **2026-11-18 10:41:05**。
+
+#### 二、根因（不是相对路径；是 PMLLIB 有多段、首段不是插件根）
+
+`E:\AVEVA\Plant\PDMS12.1.SP4\evars.bat:230`（Yuzuha managed settings）：
+
+```
+set pmllib=D:\VibeCoding\PDMSMCP_V2\PmlTrigger.Yuzuha\PMLLIB;%pmllib%
+```
+
+即 PMLLIB 现在第一段是 `D:\VibeCoding\PDMSMCP_V2\PmlTrigger.Yuzuha\PMLLIB`（该目录下**没有** `LayoutTool`），
+第二段才是 `E:\AVEVA\Addin\PMLLIB\`。
+
+`DrawingExporter.FixDxf()` 原来 `!root = !mls.before(';')` **只取第一段** →
+`!req = !root & 'LayoutTool\mac\dxf_fix_req.txt'` 拼成 `D:\...\PmlTrigger.Yuzuha\PMLLIBLayoutTool\mac\dxf_fix_req.txt`（目录不存在）
+→ `FILE.writeFile` 失败 → `!ok = false` → syscom 兜底那行 `for /f "tokens=1 delims=;"` 同样只取第一段 →
+找不到 `dxf_fix.bat` → 还是失败 → 返回 false；调用处 `Export()` 第 348 行只调 `.FixDxf(!filePath)` **不看返回值** → 全程无声。
+
+同一个写法还坑了 `LabelGenerator.AnnealLog()`（`zz_anneal.log` 的 anneal 行）。
+
+#### 三、改法（按 Lorne 给的思路：遍历分段，找含 LayoutTool\mac 的根）
+
+- `object\DrawingExporter.pmlobj` `.FixDxf()`：
+  ```
+  !mlsArr = !mls.split(';')
+  do !mlsPath values !mlsArr
+      !rootFile = object file(!mlsPath + 'LayoutTool\mac')
+      if(!rootFile.EXISTS())then
+          !root = !mlsPath
+          break
+      endif
+  enddo
+  ```
+- `object\LabelGenerator.pmlobj` `.AnnealLog()`：同样改成遍历（`.StatLog()` 23.181 已由 Lorne 改过）。
+- `mac\fixdxf.mac`（手动补洗那个）：同样改；顺手更正头部关于 !ok 分支的说明（原来说反了）。
+- 清洗器本体 `dxf_fix.bat / .py / .exe` 一字未动；路径定位改了而已。
+
+#### 四、验证
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_structure.ps1` | `FINDINGS: 0 (structure OK)` |
+| `check_pml_handle.ps1` | 93 块 `MISPLACED: 0` |
+| 离线模拟 evars 的 PMLLIB 值 | 首段 `D:\...\PmlTrigger.Yuzuha\PMLLIB` + `LayoutTool\mac` → 不存在；`E:\AVEVA\Addin\PMLLIB\` → 命中 |
+| 实机 | 待验：重载对象后导出一张 DXF，看 `mac\dxf_fix.log` 是否出现新记录 |
+
+备注：`FixDxf` 里的 syscom 兜底那行仍是 `for /f tokens=1`（只有 writeFile 失败才走到，正常已被上面的 root 命中解决；
+要彻底也可以一起改成遍历，但一行 cmd 里嵌套 for 较绕，先留）。

@@ -32,7 +32,7 @@
 --  ExportOne(STRING,STRING,STRING,STRING)   BOOLEAN             先 .NavigateToSheet() 导航到该 SHEET，再执行一次 LIEXEC 写到 !filePath。
 --  NavigateToSheet(STRING)          BOOLEAN             按名字导航到该 SHEET；仅在缺前导 '/' 时补一个，已有前导 '/' 直接使用。
 --  Export()                         STRING              校验参数 → 设导出选项 → 按 .format 定 fileoption/filetype/后缀 →逐张 .ExportOne()（DXF 成功再 .FixDxf()）→ 汇总状态码。
---  FixDxf(STRING)                   BOOLEAN             从 EVAR PMLLIB 首段定位 LayoutTool\mac，把 DXF 路径写进dxf_fix_req.txt，再用 syscom 调 dxf_fix.bat 清洗该文件。
+--  FixDxf(STRING)                   BOOLEAN             遍历 EVAR PMLLIB 各段，取第一个含 LayoutTool\mac 的根；把 DXF 路径写进 dxf_fix_req.txt，再用 syscom 调 dxf_fix.bat 清洗该文件。
 --
 ------------------------------------------------------------------------
 -- ============================================================================
@@ -374,14 +374,25 @@ endmethod
 --   返回 TRUE = 清洗器已执行（明细见 mac\dxf_fix.log）
 define method .FixDxf(!filePath is string) is boolean
 	-- 2026-10-31: 不写任何绝对路径。
-	-- PMLLIB 是分号分隔的根列表，取第一段定位 LayoutTool\mac；
+	-- PMLLIB 是分号分隔的根列表，不能只取第一段 —— 23.182 起 PMLLIB 首段是
+	--   Yuzuha 的 PMLLIB（D:\VibeCoding\...\PmlTrigger.Yuzuha\PMLLIB，没有 LayoutTool），
+	--   只取首段拼出来的路径不存在，writeFile 失败后 syscom 兜底也取的首段，同样找不到 bat，
+	--   结果整个清洗静默失效（Export 又不检查 FixDxf 的返回值）。
+	-- 现在遍历各段，取第一个含 LayoutTool\mac 的根。
 	-- SYSCOM 命令行不能带 $! 变量（ERRORS E-18），目标路径走请求文件，
 	-- 批处理自己用 %~dp0 找同目录的脚本。
 	var !mls EVAR PMLLIB
 	!root = !mls
 	!semi = !mls.match(';')
 	if (!semi gt 0) then
-		!root = !mls.before(';')
+		!mlsArr = !mls.split(';')
+		do !mlsPath values !mlsArr
+			!rootFile = object file(!mlsPath + 'LayoutTool\mac')
+			if(!rootFile.EXISTS())then
+				!root = !mlsPath
+				break
+			endif
+		enddo
 	endif
 	!req = !root & 'LayoutTool\mac\dxf_fix_req.txt'
 	!ok = true
