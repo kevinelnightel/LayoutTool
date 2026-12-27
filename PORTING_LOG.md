@@ -12662,6 +12662,8 @@ set pmllib=D:\VibeCoding\PDMSMCP_V2\PmlTrigger.Yuzuha\PMLLIB;%pmllib%
 
 ### 23.183 清洗仍不生效的第二段根因：syscom 那行还在认 PMLLIB 首段 + Export 进度条
 
+> **已实测通过（2026-12-27 22:54）**：Lorne `pml reload object drawingexporter` 后 Export 17 张 DXF —— `D:\DRAW\SYG21016(C)-702-07-01..17_Drwg_S.dxf` 22:54:51~55 全部重写，`mac\dxf_fix.log` 同刻新增 17 条 `[dxf_fix] ... wipeout/thickness/vertex width/layer lw` 记录（日志 10074 → 13110 字节，最后修改 22:54:55）。刷格式恢复、进度条已有。
+
 #### 一、23.182 之后为什么还没用
 
 - 证据：`mac\dxf_fix_req.txt` **22:49:58** 被写出来了（内容 `D:\DRAW/SYG21016(C)-702-07-01_Drwg_S.dxf`）→ 分段找根、写请求文件已经通了。

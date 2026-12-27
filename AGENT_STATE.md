@@ -83,7 +83,7 @@ $M "E:\AVEVA\Addin\PMLLIB\LayoutTool\mac\reload_layouttool.mac"
 | `object\ViewAnnotation.pmlobj` | 44 | 2755 | `3d5eddc66316986c` |
 | `object\ViewConfig.pmlobj` | 72 | 4747 | `6ac6f168c29b8dc2` |
 | `object\XmlGenerator.pmlobj` | 304 | 13730 | `f9d270a00e579732` |
-| `PORTING_LOG.md` | 12702 | 696727 | — |
+| `PORTING_LOG.md` | 12704 | 697120 | — |
 
 **⚠ 铁律（23.180）**：插件树里**任何备份都不许保留 `.pmlobj` / `.pmlfrm` / `.pmlfnc` / `.mac` 扩展名** —— `pml rehash all` 会把它当活代码编进索引，`backup\` 排序靠前就会抢在 `object\` 正本之前被加载（表现为"改了代码不生效、也不报错"）。备份一律加 `.bak` 后缀；改完用 `Get-ChildItem -Recurse -Include *.pmlobj,*.pmlfrm,*.pmlfnc,*.mac` 核一遍**文件名不能重复**。
 
