@@ -68,7 +68,7 @@ else
 		!ok = false
 	endhandle
 	if (!ok) then
-		syscom |cmd /c for /f "tokens=1 delims=;" %i in ("%PMLLIB%") do @call "%i.\LayoutTool\mac\dxf_fix.bat"|
+		syscom |cmd /c for %i in ("%PMLLIB:;=" "%") do @if exist "%~i\LayoutTool\mac\dxf_fix.bat" call "%~i\LayoutTool\mac\dxf_fix.bat"|
 		handle any
 			!ok = false
 		endhandle

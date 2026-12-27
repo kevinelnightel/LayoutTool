@@ -12659,3 +12659,44 @@ set pmllib=D:\VibeCoding\PDMSMCP_V2\PmlTrigger.Yuzuha\PMLLIB;%pmllib%
 
 备注：`FixDxf` 里的 syscom 兜底那行仍是 `for /f tokens=1`（只有 writeFile 失败才走到，正常已被上面的 root 命中解决；
 要彻底也可以一起改成遍历，但一行 cmd 里嵌套 for 较绕，先留）。
+
+### 23.183 清洗仍不生效的第二段根因：syscom 那行还在认 PMLLIB 首段 + Export 进度条
+
+#### 一、23.182 之后为什么还没用
+
+- 证据：`mac\dxf_fix_req.txt` **22:49:58** 被写出来了（内容 `D:\DRAW/SYG21016(C)-702-07-01_Drwg_S.dxf`）→ 分段找根、写请求文件已经通了。
+- 但 `dxf_fix.log` 还停在 11-18 10:41 → 真正调用 bat 的 `syscom` 那行还是老的：
+  `cmd /c for /f "tokens=1 delims=;" %i in ("%PMLLIB%") do @call "%i.\LayoutTool\mac\dxf_fix.bat"`
+  → 取 PMLLIB 首段 `D:\...\PmlTrigger.Yuzuha\PMLLIB` → 拼成 `...\PMLLIB.\LayoutTool\mac\dxf_fix.bat`（不存在）→ **压根没执行**。
+- 23.182 只修了“写请求文件”的半段，没动 syscom 这半段 —— 半个修复。
+
+#### 二、改法
+
+`syscom` 那行改成遍历 PMLLIB 全部分段（cmd 的 `%VAR:;=" "%` 替换，把分号变引号分隔）：
+
+```
+syscom |cmd /c for %i in ("%PMLLIB:;=" "%") do @if exist "%~i\LayoutTool\mac\dxf_fix.bat" call "%~i\LayoutTool\mac\dxf_fix.bat"|
+```
+
+`DrawingExporter.FixDxf()` 与 `mac\fixdxf.mac` 两处同样改。
+
+**实测**：用 evars 的实际 PMLLIB 值在 cmd 里跑这一段 → 命中 `E:\AVEVA\Addin\PMLLIB\` → `dxf_fix.log` 22:52:17 新增：
+`[dxf_fix] SYG21016(C)-702-07-01_Drwg_S.dxf / wipeout 518 | thickness 624 | vertex width 2496 | layer lw 24` → 清洗成功。
+
+#### 三、Export 进度条（23.183 新增）
+
+- `DrawingExporter.Export()` 进逐张循环前：`!!fmsys.setProgress(0)`；
+  每张导出（含 DXF 清洗）完成后：`!!fmsys.setProgress(!pct)`，**5% 节流**（`!pct ge !lastPct+5` 或最后一张）；
+  循环结束 `!!fmsys.setProgress(0)` 收起。
+- 用的是 PDMS 官方表单同款 `!!fmsys.setProgress(percent)`（hmreport / masscofg / aslladder 都这么用）。
+- 每处 setProgress 都带 `handle any` 兜底（fmsys 不可用就当没进度条，不影响导出）。
+- 头表 Export() 描述行同步补了一句。
+
+#### 四、检查
+
+| 项目 | 结果 |
+|---|---|
+| `check_pml_structure.ps1` | FINDINGS 0 |
+| `check_pml_handle.ps1` | 96 块，MISPLACED 0 |
+| syscom 命令离线试跑 | 命中 `E:\AVEVA\Addin\PMLLIB\`，dxf_fix.log 新增记录 |
+| 待 Lorne 实测 | `pml reload object drawingexporter` 后再 Export：进度条 + 刷格式 |
